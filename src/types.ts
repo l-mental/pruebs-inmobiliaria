@@ -45,6 +45,7 @@ export type PropertyType = 'Casa' | 'Departamento' | 'Terreno' | 'Local Comercia
 export type PropertyOperation = 'Venta' | 'Alquiler' | 'Anticrético';
 export type PropertyStatus = 'Disponible' | 'Reservado' | 'Vendido';
 export type LotStatus = 'Disponible' | 'Reservado' | 'Vendido' | 'En Moratoria';
+export type Currency = 'Bs.' | '$us.';
 
 export interface Installment {
   id: string;
@@ -68,8 +69,13 @@ export interface Sale {
   block: string; // "Manzano 3"
   surface: string; // "300 m²"
   modality: PaymentModality;
-  amount: number; // 45000
+  amount: number; // Agreed price in `currency`
   currency: 'Bs.' | '$us.';
+  lotId?: string;
+  exchangeRate?: number; // Historical exchange rate snapshot at time of sale
+  priceUsd?: number; // Agreed USD equivalent at time of sale
+  initialPayment?: number;
+  installmentsCount?: number;
   status: SaleStatus;
   sellerId: string;
   sellerName: string;
@@ -143,6 +149,7 @@ export interface Lot {
   surface: number; // m²
   priceBs: number;
   priceUsd: number;
+  currency?: 'Bs.' | '$us.';
   status: LotStatus;
   buyerName?: string;
   front: number; // meters

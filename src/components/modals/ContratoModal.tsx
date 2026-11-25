@@ -73,7 +73,7 @@ export const ContratoModal: React.FC<ContratoModalProps> = ({
               <div>
                 <span className="font-bold text-slate-900">PRIMERA.- (DE LAS PARTES):</span>
                 <p className="mt-1">
-                  Por una parte, la empresa <span className="font-semibold">INMOBILIARIA NUEVAS RAÍCES S.R.L.</span>, legalmente constituida, representada por su apoderado legal <span className="font-semibold">{sale.sellerName}</span>, que en adelante se denominará la PROMITENTE VENDEDORA; y por otra parte el/la Sr./Sra. <span className="font-bold text-slate-900">{sale.clientName}</span>, mayor de edad, hábil por derecho, con Cédula de Identidad Nº <span className="font-bold text-slate-900">{sale.clientCI}</span>, quien en adelante se denominará el/la PROMITENTE COMPRADOR(A).
+                  Por una parte, la empresa <span className="font-semibold">INMOBILIARIA NUEVAS RAÍCES S.R.L.</span>, legalmente constituida, representada por su apoderado legal <span className="font-semibold">{sale.sellerName}</span>, que en adelante se denominará la PROMITENTE VENDEDORA; y por otra parte el/la Sr./Sra. <span className="font-bold text-slate-900">{sale.clientName}</span>, mayor de edad, hábil por derecho, con Carnet de Identidad (CI) Nº <span className="font-bold text-slate-900">{sale.clientCI}</span>, quien en adelante se denominará el/la PROMITENTE COMPRADOR(A).
                 </p>
               </div>
 
@@ -92,7 +92,16 @@ export const ContratoModal: React.FC<ContratoModalProps> = ({
               <div>
                 <span className="font-bold text-slate-900">TERCERA.- (DEL PRECIO Y FORMA DE PAGO):</span>
                 <p className="mt-1">
-                  El precio total convenido libre y voluntariamente asciende a la suma de <span className="font-bold text-slate-900">Bs. {sale.amount.toLocaleString('es-BO')} (BOLIVIANOS)</span>. El COMPRADOR suscribe la modalidad de pago <span className="font-bold text-emerald-800">{sale.modality.toUpperCase()}</span>.
+                  El precio total convenido libre y voluntariamente asciende a la suma de{' '}
+                  <span className="font-bold text-slate-900">
+                    {sale.currency} {sale.amount.toLocaleString('es-BO')} ({sale.currency === '$us.' ? 'DÓLARES AMERICANOS' : 'BOLIVIANOS'})
+                  </span>
+                  {sale.exchangeRate ? (
+                    <span>
+                      {' '}registrado a un tipo de cambio histórico de <span className="font-semibold">Bs. {sale.exchangeRate.toFixed(2)} / $us.</span>
+                    </span>
+                  ) : null}
+                  . El COMPRADOR suscribe la modalidad de pago <span className="font-bold text-emerald-800">{sale.modality.toUpperCase()}</span>.
                 </p>
               </div>
 

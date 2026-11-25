@@ -6,6 +6,7 @@ interface RegistrarPagoModalProps {
   isOpen: boolean;
   onClose: () => void;
   sales: Sale[];
+  exchangeRate?: number;
   onSavePayment: (payment: Payment) => void;
 }
 
@@ -13,35 +14,48 @@ export const RegistrarPagoModal: React.FC<RegistrarPagoModalProps> = ({
   isOpen,
   onClose,
   sales,
+  exchangeRate = 6.96,
   onSavePayment,
 }) => {
   const [selectedSaleId, setSelectedSaleId] = useState(sales[0]?.id || 'V-001');
   const [amount, setAmount] = useState<number>(5000);
+  const [currency, setCurrency] = useState<'Bs.' | '$us.'>(sales[0]?.currency || 'Bs.');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Transferencia');
   const [reference, setReference] = useState('');
-  const [concept, setConcept] = useState('Cuota Nº 3 mensual');
-  const [paymentType, setPaymentType] = useState<'cliente' | 'proveedor'>('cliente');
+  const [concept, setConcept] = useState('Cuota mensual');
+  const [paymentType] = useState<'cliente' | 'proveedor'>('cliente');
 
   if (!isOpen) return null;
 
   const currentSale = sales.find(s => s.id === selectedSaleId) || sales[0];
+  const saleRate = currentSale?.exchangeRate && currentSale.exchangeRate > 0 ? currentSale.exchangeRate : exchangeRate;
+
+  const handleSelectSale = (saleId: string) => {
+    setSelectedSaleId(saleId);
+    const matched = sales.find(s => s.id === saleId);
+    if (matched) {
+      setCurrency(matched.currency || 'Bs.');
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentSale) return;
 
     const today = new Date();
     const formattedDate = `${today.getDate().toString().padStart(2, '0')}/${(today.getMonth() + 1).toString().padStart(2, '0')}/${today.getFullYear()}`;
-    const newPaymentId = `P-00${Math.floor(10 + Math.random() * 90)}`;
+    const newPaymentId = `P-${Math.floor(100 + Math.random() * 900)}`;
 
     const newPayment: Payment = {
       id: newPaymentId,
       saleId: currentSale.id,
       date: formattedDate,
       clientName: currentSale.clientName,
+      clientCI: currentSale.clientCI,
       urbanization: currentSale.urbanization,
       lot: currentSale.lot,
       amount: Number(amount),
-      currency: 'Bs.',
+      currency,
       paymentMethod,
       type: paymentType,
       status: 'Pagado',
@@ -84,27 +98,45 @@ export const RegistrarPagoModal: React.FC<RegistrarPagoModalProps> = ({
             </label>
             <select
               value={selectedSaleId}
-              onChange={(e) => setSelectedSaleId(e.target.value)}
+              onChange={(e) => handleSelectSale(e.target.value)}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800"
             >
               {sales.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.id} - {s.clientName} ({s.urbanization} - {s.lot})
+                  {s.id} - {s.clientName} (CI: {s.clientCI}) • {s.urbanization} - {s.lot} [{s.currency} {s.amount.toLocaleString('es-BO')}]
                 </option>
               ))}
             </select>
+            {currentSale && (
+              <p className="mt-1.5 text-[11px] font-semibold text-slate-600">
+                Saldo pendiente del contrato: <strong className="text-emerald-900">{currentSale.currency} {currentSale.pendingBalance.toLocaleString('es-BO')}</strong> (T.C. histórico: Bs. {saleRate.toFixed(2)})
+              </p>
+            )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="block text-slate-600 font-semibold mb-1">Monto (Bs.)</label>
+              <label className="block text-slate-600 font-semibold mb-1">Monto *</label>
               <input
                 type="number"
+                min="1"
                 required
                 value={amount}
                 onChange={(e) => setAmount(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-black text-slate-900 text-sm"
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-black text-slate-900 text-sm tabular-nums"
               />
+            </div>
+
+            <div>
+              <label className="block text-slate-600 font-semibold mb-1">Moneda</label>
+              <select
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value as 'Bs.' | '$us.')}
+                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800"
+              >
+                <option value="Bs.">Bs. (Bolivianos)</option>
+                <option value="$us.">$us. (Dólares)</option>
+              </select>
             </div>
 
             <div>

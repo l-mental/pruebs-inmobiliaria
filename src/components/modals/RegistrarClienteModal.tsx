@@ -62,7 +62,7 @@ export const RegistrarClienteModal: React.FC<RegistrarClienteModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !ci.trim() || !phone.trim()) {
-      alert('Por favor completa al menos el nombre, cédula de identidad y teléfono');
+      alert('Por favor completa al menos el nombre, Carnet de Identidad (CI) y teléfono');
       return;
     }
 
@@ -129,7 +129,7 @@ export const RegistrarClienteModal: React.FC<RegistrarClienteModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Cédula de Identidad (CI) *</label>
+                <label className="block text-slate-700 font-semibold mb-1">Carnet de Identidad (CI) *</label>
                 <input
                   type="text"
                   required
@@ -241,7 +241,7 @@ export const RegistrarClienteModal: React.FC<RegistrarClienteModalProps> = ({
                   Expediente de Documentos (PDF o Imagen)
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Adjunta cédula de identidad, comprobante de ingresos, formularios o contratos escaneados.
+                  Adjunta Carnet de Identidad (CI), comprobante de ingresos, formularios o contratos escaneados.
                 </p>
               </div>
             </div>

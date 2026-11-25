@@ -41,10 +41,13 @@ import {
   syncUrbanizations,
   syncLot,
   syncLots,
+  deleteLotsByIds,
   syncProperty,
   syncClient,
   syncSale,
+  syncSales,
   syncPayment,
+  syncPayments,
   syncActivity,
   syncExchangeRate,
 } from './services/database';
@@ -94,6 +97,24 @@ const loadInitialSessionUserId = (): string | null => {
   }
 };
 
+const reconcileUrbanizationsWithLots = (
+  urbs: Urbanization[],
+  allLots: Lot[]
+): Urbanization[] => {
+  return urbs.map((u) => {
+    const uLots = allLots.filter((l) => l.urbanizationId === u.id);
+    const uniqueBlocks = new Set(uLots.map((l) => l.block).filter(Boolean)).size;
+    return {
+      ...u,
+      totalLots: uLots.length,
+      availableLots: uLots.filter((l) => l.status === 'Disponible').length,
+      soldLots: uLots.filter((l) => l.status === 'Vendido').length,
+      reservedLots: uLots.filter((l) => l.status === 'Reservado').length,
+      manzanosCount: uniqueBlocks > 0 ? uniqueBlocks : u.manzanosCount,
+    };
+  });
+};
+
 export default function App() {
   // Authentication & Users State
   const [systemUsers, setSystemUsers] = useState<SystemUser[]>(loadInitialUsers);
@@ -117,8 +138,13 @@ export default function App() {
   const [sales, setSales] = useState<Sale[]>(() => loadLocal('sales', initialSales));
   const [payments, setPayments] = useState<Payment[]>(() => loadLocal('payments', initialPayments));
   const [properties, setProperties] = useState<Property[]>(() => loadLocal('properties', initialProperties));
-  const [urbanizations, setUrbanizations] = useState<Urbanization[]>(() => loadLocal('urbanizations', initialUrbanizations));
   const [lots, setLots] = useState<Lot[]>(() => loadLocal('lots', initialLots));
+  const [urbanizations, setUrbanizations] = useState<Urbanization[]>(() =>
+    reconcileUrbanizationsWithLots(
+      loadLocal('urbanizations', initialUrbanizations),
+      loadLocal('lots', initialLots)
+    )
+  );
   const [clients, setClients] = useState<Client[]>(() => loadLocal('clients', initialClients));
   const [activities, setActivities] = useState<ActivityItem[]>(() => loadLocal('activities', initialActivities));
   const [exchangeRate, setExchangeRate] = useState<number>(() => loadLocal('exchangeRate', 6.96));
@@ -139,8 +165,8 @@ export default function App() {
     loadAllDataFromSupabase().then((data) => {
       if (!isMounted || !data) return;
       setSystemUsers(data.users);
-      setUrbanizations(data.urbanizations);
       setLots(data.lots);
+      setUrbanizations(reconcileUrbanizationsWithLots(data.urbanizations, data.lots));
       setProperties(data.properties);
       setClients(data.clients);
       setSales(data.sales);
@@ -175,28 +201,14 @@ export default function App() {
     longitude?: number;
   } | undefined>(undefined);
 
-  const syncUrbanizationsFromLots = (updatedLots: Lot[]) => {
-    const nextUrbs = urbanizations.map(u => {
-      const uLots = updatedLots.filter(l => l.urbanizationId === u.id);
-      if (uLots.length === 0) return u;
-      return {
-        ...u,
-        totalLots: uLots.length,
-        availableLots: uLots.filter(l => l.status === 'Disponible').length,
-        soldLots: uLots.filter(l => l.status === 'Vendido').length,
-        reservedLots: uLots.filter(l => l.status === 'Reservado').length,
-      };
-    });
+  const syncUrbanizationsFromLots = (updatedLots: Lot[], baseUrbs: Urbanization[] = urbanizations) => {
+    const nextUrbs = reconcileUrbanizationsWithLots(baseUrbs, updatedLots);
     setUrbanizations(nextUrbs);
     void syncUrbanizations(nextUrbs);
   };
 
   // Handlers
   const handleSaveSale = (newSale: Sale, matchedLotId?: string) => {
-    setSales(prev => [newSale, ...prev]);
-    void syncSale(newSale);
-
-    // Update ONLY the exact sold lot (matched by ID, or urbanization + block + lotNumber)
     const targetUrb = urbanizations.find(
       u => u.name.toLowerCase() === newSale.urbanization.toLowerCase()
     );
@@ -205,25 +217,35 @@ export default function App() {
     const targetLotNorm = normalizeNum(newSale.lot);
     const targetBlockNorm = (newSale.block || '').trim().toLowerCase();
 
-    let updatedOnce = false;
+    // Prevent duplicate active sale on the exact same lot
+    const resolvedLot = matchedLotId
+      ? lots.find(l => l.id === matchedLotId)
+      : lots.find(l => {
+          const sameUrb =
+            l.urbanizationId === targetUrb?.id ||
+            (l.urbanizationName || '').toLowerCase() === newSale.urbanization.toLowerCase();
+          const sameBlock = !targetBlockNorm || l.block.trim().toLowerCase() === targetBlockNorm;
+          const sameNum = normalizeNum(l.lotNumber) === targetLotNorm;
+          return sameUrb && sameBlock && sameNum;
+        });
+
+    if (resolvedLot && resolvedLot.status === 'Vendido') {
+      return;
+    }
+
+    const saleWithLotId: Sale = {
+      ...newSale,
+      lotId: newSale.lotId || resolvedLot?.id,
+    };
+
+    setSales(prev => [saleWithLotId, ...prev]);
+    void syncSale(saleWithLotId);
+
+    // Update ONLY the exact sold lot
     let changedLot: Lot | null = null;
     const nextLots = lots.map(l => {
-      if (matchedLotId) {
-        if (l.id === matchedLotId) {
-          changedLot = { ...l, status: 'Vendido' as const, buyerName: newSale.clientName };
-          return changedLot;
-        }
-        return l;
-      }
-      if (updatedOnce) return l;
-      const sameUrb =
-        l.urbanizationId === targetUrb?.id ||
-        (l.urbanizationName || '').toLowerCase() === newSale.urbanization.toLowerCase();
-      const sameBlock = !targetBlockNorm || l.block.trim().toLowerCase() === targetBlockNorm;
-      const sameNum = normalizeNum(l.lotNumber) === targetLotNorm;
-      if (sameUrb && sameBlock && sameNum) {
-        updatedOnce = true;
-        changedLot = { ...l, status: 'Vendido' as const, buyerName: newSale.clientName };
+      if (resolvedLot && l.id === resolvedLot.id) {
+        changedLot = { ...l, status: 'Vendido' as const, buyerName: saleWithLotId.clientName };
         return changedLot;
       }
       return l;
@@ -269,21 +291,21 @@ export default function App() {
     }
 
     // Auto-create initial payment if any
-    if (newSale.totalPaid > 0) {
+    if (saleWithLotId.totalPaid > 0) {
       const autoPayment: Payment = {
         id: `P-${Math.floor(100 + Math.random() * 900)}`,
-        saleId: newSale.id,
-        date: newSale.date,
-        clientName: newSale.clientName,
-        clientCI: newSale.clientCI,
-        urbanization: newSale.urbanization,
-        lot: newSale.lot,
-        amount: newSale.totalPaid,
-        currency: 'Bs.',
-        paymentMethod: newSale.modality === 'Contado' ? 'Contado' : 'Transferencia',
+        saleId: saleWithLotId.id,
+        date: saleWithLotId.date,
+        clientName: saleWithLotId.clientName,
+        clientCI: saleWithLotId.clientCI,
+        urbanization: saleWithLotId.urbanization,
+        lot: saleWithLotId.lot,
+        amount: saleWithLotId.totalPaid,
+        currency: saleWithLotId.currency || 'Bs.',
+        paymentMethod: saleWithLotId.modality === 'Contado' ? 'Contado' : 'Transferencia',
         type: 'cliente',
         status: 'Pagado',
-        concept: newSale.modality === 'Contado' ? 'Pago total de contado' : 'Cuota inicial de venta a crédito',
+        concept: saleWithLotId.modality === 'Contado' ? 'Pago total de contado' : 'Cuota inicial de venta a crédito',
       };
       setPayments(prev => [autoPayment, ...prev]);
       void syncPayment(autoPayment);
@@ -293,7 +315,7 @@ export default function App() {
       id: `act-${Date.now()}`,
       type: 'sale' as const,
       title: 'Se registró una nueva venta',
-      description: `${newSale.lot} (${newSale.block}) - ${newSale.urbanization}`,
+      description: `${saleWithLotId.lot} (${saleWithLotId.block}) - ${saleWithLotId.urbanization}`,
       time: 'Ahora',
       iconType: 'sale',
     };
@@ -301,20 +323,44 @@ export default function App() {
     void syncActivity(newAct);
   };
 
-  const handleSavePayment = (newPayment: Payment) => {
+  const handleSavePayment = (newPayment: Payment, installmentNumber?: number) => {
     setPayments(prev => [newPayment, ...prev]);
     void syncPayment(newPayment);
 
-    // Update sale remaining balances
+    // Update sale remaining balances (normalizing currency when payment differs from sale currency)
     const matchedSale = sales.find(s => s.id === newPayment.saleId);
     if (matchedSale) {
-      const newPaid = matchedSale.totalPaid + newPayment.amount;
+      const saleRate = matchedSale.exchangeRate && matchedSale.exchangeRate > 0 ? matchedSale.exchangeRate : (exchangeRate > 0 ? exchangeRate : 6.96);
+      const saleCur = matchedSale.currency || 'Bs.';
+      let convertedAmount = newPayment.amount;
+      if (newPayment.currency !== saleCur) {
+        convertedAmount =
+          saleCur === 'Bs.'
+            ? Math.round(newPayment.amount * saleRate)
+            : Math.round(newPayment.amount / saleRate);
+      }
+
+      const newPaid = matchedSale.totalPaid + convertedAmount;
       const newBalance = Math.max(0, matchedSale.amount - newPaid);
+
+      const updatedInstallments = matchedSale.installments?.map((inst) => {
+        if (installmentNumber && inst.number === installmentNumber) {
+          return {
+            ...inst,
+            status: 'Pagado' as const,
+            paidDate: newPayment.date,
+            receiptNumber: newPayment.id,
+          };
+        }
+        return inst;
+      });
+
       const updatedSale: Sale = {
         ...matchedSale,
         totalPaid: newPaid,
         pendingBalance: newBalance,
         status: newBalance === 0 ? 'Concretada' : matchedSale.status,
+        installments: updatedInstallments,
       };
       setSales(prevSales => prevSales.map(s => (s.id === updatedSale.id ? updatedSale : s)));
       void syncSale(updatedSale);
@@ -347,17 +393,20 @@ export default function App() {
   };
 
   const handleAddUrbanization = (newUrb: Urbanization, generatedLots?: Lot[]) => {
-    setUrbanizations(prev => [newUrb, ...prev]);
-    void syncUrbanization(newUrb);
-    if (generatedLots && generatedLots.length > 0) {
-      setLots(prev => [...generatedLots, ...prev]);
-      void syncLots(generatedLots);
+    const incomingLots = generatedLots || [];
+    const nextLots = [...incomingLots, ...lots];
+    const nextUrbs = reconcileUrbanizationsWithLots([newUrb, ...urbanizations], nextLots);
+    setLots(nextLots);
+    setUrbanizations(nextUrbs);
+    void syncUrbanization(nextUrbs.find(u => u.id === newUrb.id) || newUrb);
+    if (incomingLots.length > 0) {
+      void syncLots(incomingLots);
     }
     const newAct = {
       id: `act-${Date.now()}`,
       type: 'reservation' as const,
       title: 'Nueva urbanización registrada',
-      description: `${newUrb.name} (${generatedLots?.length || newUrb.totalLots} terrenos)`,
+      description: `${newUrb.name} (${incomingLots.length} terrenos disponibles)`,
       time: 'Ahora',
       iconType: 'lot',
     };
@@ -366,15 +415,72 @@ export default function App() {
   };
 
   const handleUpdateUrbanization = (updatedUrb: Urbanization) => {
-    setUrbanizations(prev => prev.map(u => u.id === updatedUrb.id ? updatedUrb : u));
+    const nextUrbs = urbanizations.map(u => (u.id === updatedUrb.id ? updatedUrb : u));
+    setUrbanizations(nextUrbs);
     void syncUrbanization(updatedUrb);
   };
 
-  const handleAddLot = (newLot: Lot) => {
-    const nextLots = [newLot, ...lots];
+  const handleUpdateUrbanizationWithLots = (
+    updatedUrb: Urbanization,
+    nextUrbLots: Lot[],
+    removedLotIds: string[]
+  ) => {
+    const prevUrb = urbanizations.find(u => u.id === updatedUrb.id);
+    const removedSet = new Set(removedLotIds);
+    const untouchedLots = lots.filter(
+      l => l.urbanizationId !== updatedUrb.id && !removedSet.has(l.id)
+    );
+    const nextLots = [...nextUrbLots, ...untouchedLots];
     setLots(nextLots);
+    if (nextUrbLots.length > 0) void syncLots(nextUrbLots);
+    if (removedLotIds.length > 0) void deleteLotsByIds(removedLotIds);
+
+    // Cascade renamed urbanization cleanly onto existing sales and payments without altering balances
+    if (prevUrb && prevUrb.name !== updatedUrb.name) {
+      const oldName = prevUrb.name.toLowerCase();
+      const updatedSalesList = sales.map(s =>
+        s.urbanization.toLowerCase() === oldName ? { ...s, urbanization: updatedUrb.name } : s
+      );
+      const changedSales = updatedSalesList.filter((s, idx) => s !== sales[idx]);
+      if (changedSales.length > 0) {
+        setSales(updatedSalesList);
+        void syncSales(changedSales);
+      }
+
+      const updatedPaymentsList = payments.map(p =>
+        p.urbanization.toLowerCase() === oldName ? { ...p, urbanization: updatedUrb.name } : p
+      );
+      const changedPayments = updatedPaymentsList.filter((p, idx) => p !== payments[idx]);
+      if (changedPayments.length > 0) {
+        setPayments(updatedPaymentsList);
+        void syncPayments(changedPayments);
+      }
+    }
+
+    const baseUrbs = urbanizations.map(u => (u.id === updatedUrb.id ? updatedUrb : u));
+    const reconciled = reconcileUrbanizationsWithLots(baseUrbs, nextLots);
+    setUrbanizations(reconciled);
+    const finalUrb = reconciled.find(u => u.id === updatedUrb.id) || updatedUrb;
+    void syncUrbanization(finalUrb);
+  };
+
+  const handleAddLot = (newLot: Lot) => {
+    setLots(prev => {
+      const nextLots = [newLot, ...prev];
+      syncUrbanizationsFromLots(nextLots);
+      return nextLots;
+    });
     void syncLot(newLot);
-    syncUrbanizationsFromLots(nextLots);
+  };
+
+  const handleAddLots = (newLots: Lot[]) => {
+    if (newLots.length === 0) return;
+    setLots(prev => {
+      const nextLots = [...newLots, ...prev];
+      syncUrbanizationsFromLots(nextLots);
+      return nextLots;
+    });
+    void syncLots(newLots);
   };
 
   const handleUpdateLot = (updatedLot: Lot) => {
@@ -636,6 +742,8 @@ export default function App() {
           {effectiveTab === 'ventas' && (
             <VentasView
               sales={sales}
+              urbanizations={urbanizations}
+              exchangeRate={exchangeRate}
               onOpenContract={(sale) => setContractSale(sale)}
               onOpenClientProfile={() => {
                 handleSelectTab('clientes');
@@ -679,12 +787,23 @@ export default function App() {
             <TerrenosView
               lots={lots}
               urbanizations={urbanizations}
+              sales={sales}
+              clients={clients}
+              payments={payments}
               exchangeRate={exchangeRate}
+              canManageExchangeRate={perms.manageExchangeRate}
+              onChangeExchangeRate={perms.manageExchangeRate ? handleChangeExchangeRate : undefined}
               onSelectLotForSale={handleSelectLotForSale}
               onAddUrbanization={handleAddUrbanization}
               onUpdateUrbanization={handleUpdateUrbanization}
+              onUpdateUrbanizationWithLots={handleUpdateUrbanizationWithLots}
               onAddLot={handleAddLot}
+              onAddLots={handleAddLots}
               onUpdateLot={handleUpdateLot}
+              onOpenPaymentPlan={(sale) => {
+                setPaymentPlanClient(null);
+                setPaymentPlanSale(sale);
+              }}
               canManageUrbanizations={perms.manageUrbanizations}
               canCreateSales={perms.createSales}
             />
@@ -735,6 +854,7 @@ export default function App() {
         clients={clients}
         properties={properties}
         lots={lots}
+        sales={sales}
         exchangeRate={exchangeRate}
         onSaveSale={handleSaveSale}
         initialLotData={lotDataForSale}
@@ -744,6 +864,7 @@ export default function App() {
         isOpen={isNewPaymentModalOpen}
         onClose={() => setIsNewPaymentModalOpen(false)}
         sales={sales}
+        exchangeRate={exchangeRate}
         onSavePayment={handleSavePayment}
       />
 
@@ -771,7 +892,8 @@ export default function App() {
         sales={sales}
         payments={payments}
         exchangeRate={exchangeRate}
-        onRegisterInstallmentPayment={(saleId, installmentNumber, amount, clientName, urbanization, lot) => {
+        onRegisterInstallmentPayment={(saleId, installmentNumber, amount, clientName, urbanization, lot, currency) => {
+          const matched = sales.find(s => s.id === saleId);
           const today = new Date();
           const dateStr = `${today.getDate().toString().padStart(2, '0')}/${(today.getMonth() + 1).toString().padStart(2, '0')}/${today.getFullYear()}`;
           const newPayment: Payment = {
@@ -779,16 +901,17 @@ export default function App() {
             saleId,
             date: dateStr,
             clientName,
+            clientCI: matched?.clientCI,
             urbanization,
             lot,
             amount,
-            currency: 'Bs.',
+            currency: currency || matched?.currency || 'Bs.',
             paymentMethod: 'Transferencia',
             type: 'cliente',
             status: 'Pagado',
             concept: `Pago de Cuota N° ${installmentNumber}`,
           };
-          handleSavePayment(newPayment);
+          handleSavePayment(newPayment, installmentNumber);
         }}
       />
 

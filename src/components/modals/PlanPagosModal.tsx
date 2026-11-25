@@ -24,7 +24,15 @@ interface PlanPagosModalProps {
   sales: Sale[];
   payments: Payment[];
   exchangeRate?: number;
-  onRegisterInstallmentPayment?: (saleId: string, installmentNumber: number, amount: number, clientName: string, urbanization: string, lot: string) => void;
+  onRegisterInstallmentPayment?: (
+    saleId: string,
+    installmentNumber: number,
+    amount: number,
+    clientName: string,
+    urbanization: string,
+    lot: string,
+    currency?: 'Bs.' | '$us.'
+  ) => void;
 }
 
 export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
@@ -68,33 +76,63 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
       return clientSales[Math.min(selectedSaleIdx, clientSales.length - 1)] || clientSales[0];
     }
     // Fallback synthetic sale for clients registered without a sale record yet
-    const lotText = client?.purchasedLots?.[0] || 'Villa Bonita - Lote 10';
+    const lotText = client?.purchasedLots?.[0] || 'Urbanización - Lote 1';
     const parts = lotText.split(' - ');
     const fallbackAmount = client?.totalInvested && client.totalInvested > 0 ? client.totalInvested : 45000;
     const fallbackInitial = Math.round(fallbackAmount * 0.2);
     return {
       id: `CRED-${client?.id || '001'}`,
-      date: '05/05/2025',
+      date: new Date().toLocaleDateString('es-BO'),
       clientId: client?.id || 'C-001',
       clientName: client?.name || 'Cliente Titular',
       clientCI: client?.ci || '0000000 CB',
       clientPhone: client?.phone || '70000000',
-      urbanization: parts[0] || 'Villa Bonita',
-      lot: parts[1] || 'Lote 10',
+      urbanization: parts[0] || 'Urbanización',
+      lot: parts[1] || 'Lote 1',
       block: 'Manzano 1',
       surface: '300 m²',
       modality: 'Crédito',
       amount: fallbackAmount,
       currency: 'Bs.',
+      exchangeRate,
       status: 'En proceso',
       sellerId: 'S-001',
-      sellerName: 'Carlos Ruiz',
+      sellerName: 'Asesor Comercial',
       observations: 'Plan de pagos bancario de amortización directa.',
       image: '',
       totalPaid: fallbackInitial,
       pendingBalance: Math.max(0, fallbackAmount - fallbackInitial),
     };
-  }, [clientSales, selectedSaleIdx, client]);
+  }, [clientSales, selectedSaleIdx, client, exchangeRate]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (activeSale.installmentsCount && activeSale.installmentsCount > 0) {
+      setSelectedPlazo(activeSale.installmentsCount);
+    } else if (activeSale.installments && activeSale.installments.length > 1) {
+      setSelectedPlazo(activeSale.installments.length);
+    } else {
+      setSelectedPlazo(12);
+    }
+    if (activeSale.initialPayment && activeSale.amount > 0) {
+      const pct = Math.round((activeSale.initialPayment / activeSale.amount) * 100);
+      const validPcts = [10, 15, 20, 30, 40, 50];
+      const closest = validPcts.reduce((prev, curr) =>
+        Math.abs(curr - pct) < Math.abs(prev - pct) ? curr : prev
+      );
+      setInitialPct(closest);
+    } else {
+      setInitialPct(20);
+    }
+  }, [isOpen, activeSale.id]);
+
+  const effectiveRate = activeSale.exchangeRate && activeSale.exchangeRate > 0 ? activeSale.exchangeRate : (exchangeRate > 0 ? exchangeRate : 6.96);
+  const cur: 'Bs.' | '$us.' = activeSale.currency === '$us.' ? '$us.' : 'Bs.';
+  const altCur: 'Bs.' | '$us.' = cur === 'Bs.' ? '$us.' : 'Bs.';
+  const formatEquivalent = (val: number) =>
+    cur === 'Bs.'
+      ? Math.round(val / effectiveRate).toLocaleString('es-BO')
+      : Math.round(val * effectiveRate).toLocaleString('es-BO');
 
   // Client payments history
   const clientPayments = useMemo(() => {
@@ -131,11 +169,12 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
     }
 
     // For Credit or Multi-Installment Schedule
-    const totalInstallments = activeSale.installments && activeSale.installments.length > 1
-      ? Math.max(activeSale.installments.length, selectedPlazo)
-      : selectedPlazo;
+    const totalInstallments = selectedPlazo;
 
-    const initialDownPayment = Math.round(totalPrice * (initialPct / 100));
+    const initialDownPayment =
+      activeSale.initialPayment !== undefined && activeSale.initialPayment > 0
+        ? Math.min(totalPrice, Math.round(activeSale.initialPayment))
+        : Math.round(totalPrice * (initialPct / 100));
     const financedCapital = Math.max(0, totalPrice - initialDownPayment);
     const monthlyPrincipal = totalInstallments > 0 ? Math.round(financedCapital / totalInstallments) : financedCapital;
 
@@ -266,7 +305,8 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
         row.totalQuota,
         activeSale.clientName,
         activeSale.urbanization,
-        activeSale.lot
+        activeSale.lot,
+        cur
       );
     }
 
@@ -414,8 +454,8 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
                 <div className="text-slate-600">
                   Fecha Emisión: {new Date().toLocaleDateString('es-BO')}
                 </div>
-                <div className="text-slate-600 font-bold">
-                  Moneda: BOLIVIANOS ({activeSale.currency})
+                <div className="text-slate-600 font-bold tabular-nums">
+                  Moneda: {cur === '$us.' ? 'DÓLARES AMERICANOS ($us.)' : 'BOLIVIANOS (Bs.)'} • T.C. {effectiveRate.toFixed(2)}
                 </div>
               </div>
             </div>
@@ -429,25 +469,25 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
                   <span>1. Datos del Titular / Cliente Deudor</span>
                 </div>
                 <div className="p-3.5 space-y-2 text-xs bg-white">
-                  <div className="flex justify-between border-b border-slate-100 pb-1.5">
-                    <span className="font-bold text-slate-500">Nombre Completo del Titular:</span>
-                    <span className="font-black text-slate-900 uppercase">{client?.name || activeSale.clientName}</span>
+                  <div className="flex justify-between gap-2 border-b border-slate-100 pb-1.5">
+                    <span className="font-bold text-slate-500 shrink-0">Nombre Completo del Titular:</span>
+                    <span className="font-black text-slate-900 uppercase text-right wrap-anywhere">{client?.name || activeSale.clientName}</span>
                   </div>
-                  <div className="flex justify-between border-b border-slate-100 pb-1.5">
-                    <span className="font-bold text-slate-500">Documento de Identidad (C.I.):</span>
-                    <span className="font-bold text-slate-900">{client?.ci || activeSale.clientCI}</span>
+                  <div className="flex justify-between gap-2 border-b border-slate-100 pb-1.5">
+                    <span className="font-bold text-slate-500 shrink-0">Carnet de Identidad (CI):</span>
+                    <span className="font-bold text-slate-900 tabular-nums">{client?.ci || activeSale.clientCI}</span>
                   </div>
-                  <div className="flex justify-between border-b border-slate-100 pb-1.5">
-                    <span className="font-bold text-slate-500">Teléfono / Celular Registrado:</span>
-                    <span className="font-bold text-slate-800">{client?.phone || activeSale.clientPhone}</span>
+                  <div className="flex justify-between gap-2 border-b border-slate-100 pb-1.5">
+                    <span className="font-bold text-slate-500 shrink-0">Teléfono / WhatsApp:</span>
+                    <span className="font-bold text-slate-800 tabular-nums">{client?.phone || activeSale.clientPhone}</span>
                   </div>
-                  <div className="flex justify-between border-b border-slate-100 pb-1.5">
-                    <span className="font-bold text-slate-500">Ocupación / Actividad:</span>
-                    <span className="font-semibold text-slate-800">{client?.occupation || 'Titular Acreditado'}</span>
+                  <div className="flex justify-between gap-2 border-b border-slate-100 pb-1.5">
+                    <span className="font-bold text-slate-500 shrink-0">Ocupación / Actividad:</span>
+                    <span className="font-semibold text-slate-800 text-right wrap-anywhere">{client?.occupation || 'Titular Acreditado'}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="font-bold text-slate-500">Domicilio Legal:</span>
-                    <span className="font-semibold text-slate-800 truncate max-w-[230px]">
+                  <div className="flex justify-between gap-2">
+                    <span className="font-bold text-slate-500 shrink-0">Domicilio Legal:</span>
+                    <span className="font-semibold text-slate-800 text-right wrap-anywhere">
                       {client?.address || 'Cochabamba, Bolivia'}
                     </span>
                   </div>
@@ -493,11 +533,11 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
                 <span className="text-[11px] font-extrabold text-slate-500 uppercase block">
                   Valor Total del Terreno
                 </span>
-                <span className="text-lg sm:text-xl font-black text-slate-900 mt-0.5 block">
-                  Bs. {summary.totalContract.toLocaleString('es-BO')}
+                <span className="text-lg sm:text-xl font-black text-slate-900 mt-0.5 block tabular-nums">
+                  {cur} {summary.totalContract.toLocaleString('es-BO')}
                 </span>
-                <span className="text-[11px] text-slate-500 font-semibold">
-                  ≈ $us. {Math.round(summary.totalContract / (exchangeRate || 6.96)).toLocaleString('es-BO')} (TC {exchangeRate})
+                <span className="text-[11px] text-slate-500 font-semibold tabular-nums">
+                  ≈ {altCur} {formatEquivalent(summary.totalContract)} (T.C. {effectiveRate.toFixed(2)})
                 </span>
               </div>
 
@@ -505,10 +545,10 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
                 <span className="text-[11px] font-extrabold text-emerald-800 uppercase block">
                   Total Pagado / Amortizado
                 </span>
-                <span className="text-lg sm:text-xl font-black text-emerald-900 mt-0.5 block">
-                  Bs. {summary.totalPaid.toLocaleString('es-BO')}
+                <span className="text-lg sm:text-xl font-black text-emerald-900 mt-0.5 block tabular-nums">
+                  {cur} {summary.totalPaid.toLocaleString('es-BO')}
                 </span>
-                <span className="text-[11px] text-emerald-700 font-bold">
+                <span className="text-[11px] text-emerald-700 font-bold tabular-nums">
                   {summary.paidCount} cuotas canceladas ({summary.progressPct}%)
                 </span>
               </div>
@@ -517,11 +557,11 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
                 <span className="text-[11px] font-extrabold text-amber-900 uppercase block">
                   Saldo Capital Pendiente
                 </span>
-                <span className="text-lg sm:text-xl font-black text-amber-950 mt-0.5 block">
-                  Bs. {summary.pendingBalance.toLocaleString('es-BO')}
+                <span className="text-lg sm:text-xl font-black text-amber-950 mt-0.5 block tabular-nums">
+                  {cur} {summary.pendingBalance.toLocaleString('es-BO')}
                 </span>
-                <span className="text-[11px] text-amber-800 font-bold">
-                  ≈ $us. {Math.round(summary.pendingBalance / (exchangeRate || 6.96)).toLocaleString('es-BO')} ({summary.pendingCount} cuotas)
+                <span className="text-[11px] text-amber-800 font-bold tabular-nums">
+                  ≈ {altCur} {formatEquivalent(summary.pendingBalance)} ({summary.pendingCount} cuotas)
                 </span>
               </div>
 
@@ -565,7 +605,7 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
                         <th className="py-3 px-3 border-r border-slate-700">Concepto / Cuota</th>
                         <th className="py-3 px-3 border-r border-slate-700 text-center">Vencimiento</th>
                         <th className="py-3 px-3 border-r border-slate-700 text-right">Saldo Anterior</th>
-                        <th className="py-3 px-3 border-r border-slate-700 text-right">Capital (Bs.)</th>
+                        <th className="py-3 px-3 border-r border-slate-700 text-right">Capital ({cur})</th>
                         <th className="py-3 px-3 border-r border-slate-700 text-right">Interés</th>
                         <th className="py-3 px-3 border-r border-slate-700 text-right bg-emerald-950">Cuota Total</th>
                         <th className="py-3 px-3 border-r border-slate-700 text-right">Saldo Restante</th>
@@ -584,29 +624,29 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
                               isPaid ? 'bg-emerald-50/40' : 'bg-white hover:bg-slate-50'
                             }`}
                           >
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-center font-black text-slate-900">
+                            <td className="py-2.5 px-3 border-r border-slate-200 text-center font-black text-slate-900 tabular-nums">
                               {row.number}
                             </td>
                             <td className="py-2.5 px-3 border-r border-slate-200 font-bold text-slate-800">
                               {row.concept}
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-center font-mono text-slate-700">
+                            <td className="py-2.5 px-3 border-r border-slate-200 text-center font-mono text-slate-700 tabular-nums">
                               {row.dueDate}
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono text-slate-600">
-                              Bs. {row.previousBalance.toLocaleString('es-BO')}
+                            <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono text-slate-600 tabular-nums">
+                              {cur} {row.previousBalance.toLocaleString('es-BO')}
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono font-bold text-slate-900">
-                              Bs. {row.principal.toLocaleString('es-BO')}
+                            <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono font-bold text-slate-900 tabular-nums">
+                              {cur} {row.principal.toLocaleString('es-BO')}
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono text-slate-500">
-                              Bs. 0
+                            <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono text-slate-500 tabular-nums">
+                              {cur} 0
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono font-black text-emerald-950 bg-emerald-50/60">
-                              Bs. {row.totalQuota.toLocaleString('es-BO')}
+                            <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono font-black text-emerald-950 bg-emerald-50/60 tabular-nums">
+                              {cur} {row.totalQuota.toLocaleString('es-BO')}
                             </td>
-                            <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono font-bold text-slate-800">
-                              Bs. {row.remainingBalance.toLocaleString('es-BO')}
+                            <td className="py-2.5 px-3 border-r border-slate-200 text-right font-mono font-bold text-slate-800 tabular-nums">
+                              {cur} {row.remainingBalance.toLocaleString('es-BO')}
                             </td>
                             <td className="py-2.5 px-3 border-r border-slate-200 text-center font-mono text-[11px]">
                               {isPaid ? (
@@ -655,18 +695,18 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
                         <td colSpan={4} className="py-3 px-4 text-right uppercase">
                           Totales del Plan de Pagos:
                         </td>
-                        <td className="py-3 px-3 text-right font-mono">
-                          Bs. {summary.totalContract.toLocaleString('es-BO')}
+                        <td className="py-3 px-3 text-right font-mono tabular-nums">
+                          {cur} {summary.totalContract.toLocaleString('es-BO')}
                         </td>
-                        <td className="py-3 px-3 text-right font-mono">Bs. 0</td>
-                        <td className="py-3 px-3 text-right font-mono text-amber-300">
-                          Bs. {summary.totalContract.toLocaleString('es-BO')}
+                        <td className="py-3 px-3 text-right font-mono tabular-nums">{cur} 0</td>
+                        <td className="py-3 px-3 text-right font-mono text-amber-300 tabular-nums">
+                          {cur} {summary.totalContract.toLocaleString('es-BO')}
                         </td>
-                        <td className="py-3 px-3 text-right font-mono text-emerald-300">
-                          Saldo: Bs. {summary.pendingBalance.toLocaleString('es-BO')}
+                        <td className="py-3 px-3 text-right font-mono text-emerald-300 tabular-nums">
+                          Saldo: {cur} {summary.pendingBalance.toLocaleString('es-BO')}
                         </td>
-                        <td colSpan={3} className="py-3 px-3 text-center text-emerald-300">
-                          Pagado: Bs. {summary.totalPaid.toLocaleString('es-BO')}
+                        <td colSpan={3} className="py-3 px-3 text-center text-emerald-300 tabular-nums">
+                          Pagado: {cur} {summary.totalPaid.toLocaleString('es-BO')}
                         </td>
                       </tr>
                     </tfoot>
@@ -715,7 +755,7 @@ export const PlanPagosModal: React.FC<PlanPagosModalProps> = ({
                 <div className="border-t-2 border-slate-800 pt-2.5">
                   <p className="font-black text-slate-900 uppercase">{client?.name || activeSale.clientName}</p>
                   <p className="text-slate-600 font-bold">FIRMA DEL TITULAR / CLIENTE</p>
-                  <p className="text-slate-500 text-[11px]">C.I.: {client?.ci || activeSale.clientCI}</p>
+                  <p className="text-slate-500 text-[11px] tabular-nums">CI: {client?.ci || activeSale.clientCI}</p>
                 </div>
 
                 <div className="border-t-2 border-slate-800 pt-2.5">

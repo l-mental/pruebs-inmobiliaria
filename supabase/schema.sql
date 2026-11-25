@@ -57,6 +57,7 @@ CREATE TABLE IF NOT EXISTS public.lots (
   surface NUMERIC NOT NULL DEFAULT 0,
   price_bs NUMERIC NOT NULL DEFAULT 0,
   price_usd NUMERIC NOT NULL DEFAULT 0,
+  currency TEXT NOT NULL DEFAULT 'Bs.',
   status TEXT NOT NULL DEFAULT 'Disponible',
   buyer_name TEXT,
   front NUMERIC NOT NULL DEFAULT 10,
@@ -138,6 +139,11 @@ CREATE TABLE IF NOT EXISTS public.sales (
   modality TEXT NOT NULL,
   amount NUMERIC NOT NULL DEFAULT 0,
   currency TEXT NOT NULL DEFAULT 'Bs.',
+  lot_id TEXT,
+  exchange_rate NUMERIC DEFAULT 6.96,
+  price_usd NUMERIC,
+  initial_payment NUMERIC,
+  installments_count INTEGER,
   status TEXT NOT NULL DEFAULT 'En proceso',
   seller_id TEXT NOT NULL DEFAULT 'USR-ADMIN',
   seller_name TEXT NOT NULL DEFAULT 'Administrador',
@@ -259,3 +265,56 @@ BEGIN
     EXECUTE format('CREATE POLICY "allow_all_%s" ON public.%I FOR ALL USING (true) WITH CHECK (true);', t, t);
   END LOOP;
 END $$;
+
+-- ============================================================================
+-- INTEGRIDAD DE CONTADORES Y PREVENCIÓN DE VENTAS DUPLICADAS
+-- ============================================================================
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sales_unique_active_lot
+  ON public.sales (lot_id)
+  WHERE lot_id IS NOT NULL AND status <> 'Cancelada';
+
+CREATE OR REPLACE FUNCTION public.recalculate_urbanization_lot_counts()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  target_urb_id TEXT;
+BEGIN
+  IF (TG_OP = 'DELETE') THEN
+    target_urb_id := OLD.urbanization_id;
+  ELSE
+    target_urb_id := NEW.urbanization_id;
+  END IF;
+
+  IF target_urb_id IS NOT NULL THEN
+    UPDATE public.urbanizations u
+    SET
+      total_lots = COALESCE((SELECT COUNT(*) FROM public.lots l WHERE l.urbanization_id = target_urb_id), 0),
+      available_lots = COALESCE((SELECT COUNT(*) FROM public.lots l WHERE l.urbanization_id = target_urb_id AND l.status = 'Disponible'), 0),
+      sold_lots = COALESCE((SELECT COUNT(*) FROM public.lots l WHERE l.urbanization_id = target_urb_id AND l.status = 'Vendido'), 0),
+      reserved_lots = COALESCE((SELECT COUNT(*) FROM public.lots l WHERE l.urbanization_id = target_urb_id AND l.status = 'Reservado'), 0),
+      updated_at = NOW()
+    WHERE u.id = target_urb_id;
+  END IF;
+
+  IF (TG_OP = 'UPDATE' AND OLD.urbanization_id IS DISTINCT FROM NEW.urbanization_id AND OLD.urbanization_id IS NOT NULL) THEN
+    UPDATE public.urbanizations u
+    SET
+      total_lots = COALESCE((SELECT COUNT(*) FROM public.lots l WHERE l.urbanization_id = OLD.urbanization_id), 0),
+      available_lots = COALESCE((SELECT COUNT(*) FROM public.lots l WHERE l.urbanization_id = OLD.urbanization_id AND l.status = 'Disponible'), 0),
+      sold_lots = COALESCE((SELECT COUNT(*) FROM public.lots l WHERE l.urbanization_id = OLD.urbanization_id AND l.status = 'Vendido'), 0),
+      reserved_lots = COALESCE((SELECT COUNT(*) FROM public.lots l WHERE l.urbanization_id = OLD.urbanization_id AND l.status = 'Reservado'), 0),
+      updated_at = NOW()
+    WHERE u.id = OLD.urbanization_id;
+  END IF;
+
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_recalculate_urbanization_lot_counts ON public.lots;
+CREATE TRIGGER trg_recalculate_urbanization_lot_counts
+  AFTER INSERT OR UPDATE OR DELETE ON public.lots
+  FOR EACH ROW
+  EXECUTE FUNCTION public.recalculate_urbanization_lot_counts();
+

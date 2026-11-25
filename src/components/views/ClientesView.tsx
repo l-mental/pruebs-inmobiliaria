@@ -219,9 +219,9 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                     <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#0d3f2b] to-emerald-700 text-amber-300 flex items-center justify-center font-black text-lg shadow-md border border-emerald-600">
                       {client.name.split(' ').map(n => n[0]).slice(0, 2).join('')}
                     </div>
-                    <div>
-                      <h3 className="font-black text-slate-900 text-lg leading-snug">{client.name}</h3>
-                      <p className="text-sm text-slate-600 font-bold mt-0.5">CI: {client.ci}</p>
+                    <div className="min-w-0">
+                      <h3 className="font-black text-slate-900 text-lg leading-snug wrap-anywhere">{client.name}</h3>
+                      <p className="text-sm text-slate-600 font-bold mt-0.5 tabular-nums">CI: {client.ci}</p>
                     </div>
                   </div>
                   <span className="px-3 py-1 bg-emerald-100 text-emerald-900 text-xs font-black rounded-full border border-emerald-300">
@@ -254,7 +254,7 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                       <Briefcase className="w-4 h-4 text-emerald-700" />
                       Profesión:
                     </span>
-                    <span className="font-extrabold text-slate-900 truncate max-w-[190px]" title={client.occupation}>
+                    <span className="font-extrabold text-slate-900 text-right wrap-anywhere" title={client.occupation}>
                       {client.occupation || <span className="text-slate-400 italic font-normal">No especificada</span>}
                     </span>
                   </div>
@@ -274,16 +274,16 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                 {/* Contact info */}
                 <div className="space-y-2 text-sm text-slate-700 px-1">
                   <div className="flex items-center gap-2.5">
-                    <Phone className="w-4 h-4 text-emerald-700" />
-                    <span className="font-extrabold text-slate-900">{client.phone}</span>
+                    <Phone className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span className="font-extrabold text-slate-900 tabular-nums">{client.phone}</span>
                   </div>
                   <div className="flex items-center gap-2.5">
-                    <Mail className="w-4 h-4 text-emerald-700" />
-                    <span className="truncate font-medium text-slate-700">{client.email}</span>
+                    <Mail className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span className="wrap-anywhere font-medium text-slate-700">{client.email}</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <MapPin className="w-4 h-4 text-emerald-700 flex-shrink-0" />
-                    <span className="truncate font-medium text-slate-700">{client.address}</span>
+                    <span className="wrap-anywhere font-medium text-slate-700">{client.address}</span>
                   </div>
                 </div>
 
@@ -435,7 +435,7 @@ export const ClientesView: React.FC<ClientesViewProps> = ({
                   <label className="block text-slate-700 font-bold mb-1">Nombre o descripción del documento:</label>
                   <input
                     type="text"
-                    placeholder="Ej. Cédula de Identidad Anverso, Certificado de Trabajo, Contrato..."
+                    placeholder="Ej. Carnet de Identidad (CI) Anverso, Certificado de Trabajo, Contrato..."
                     value={docNameInput}
                     onChange={(e) => setDocNameInput(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-600/20"

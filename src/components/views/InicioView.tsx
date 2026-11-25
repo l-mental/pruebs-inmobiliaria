@@ -47,7 +47,11 @@ export const InicioView: React.FC<InicioViewProps> = ({
   const safeRate = exchangeRate > 0 ? exchangeRate : 6.96;
   const totalPaymentsBs = payments
     .filter(p => p.type === 'cliente' && p.status === 'Pagado')
-    .reduce((sum, p) => sum + (p.currency === 'Bs.' ? p.amount : Math.round(p.amount * safeRate)), 0);
+    .reduce((sum, p) => {
+      const linkedSale = sales.find(s => s.id === p.saleId);
+      const rate = linkedSale?.exchangeRate && linkedSale.exchangeRate > 0 ? linkedSale.exchangeRate : safeRate;
+      return sum + (p.currency === 'Bs.' ? p.amount : Math.round(p.amount * rate));
+    }, 0);
 
   const availableLotsCount = lots.filter(l => l.status === 'Disponible').length;
   const soldLotsCount = lots.filter(l => l.status === 'Vendido').length;
@@ -630,10 +634,10 @@ export const InicioView: React.FC<InicioViewProps> = ({
                     {item.icon}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-slate-900 leading-snug">
+                    <p className="text-sm font-bold text-slate-900 leading-snug wrap-anywhere">
                       {item.title}
                     </p>
-                    <p className="text-xs text-slate-500 truncate mt-0.5 font-normal">
+                    <p className="text-xs text-slate-500 wrap-anywhere mt-0.5 font-normal">
                       {item.subtitle}
                     </p>
                   </div>

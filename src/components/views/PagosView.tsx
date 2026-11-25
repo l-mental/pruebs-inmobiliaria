@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   CreditCard, 
   ChevronDown, 
@@ -71,6 +71,10 @@ export const PagosView: React.FC<PagosViewProps> = ({
 
   const safeRate = exchangeRate > 0 ? exchangeRate : 6.96;
 
+  useEffect(() => {
+    setRateInput(safeRate.toFixed(2));
+  }, [safeRate]);
+
   const handleRateChange = (raw: string) => {
     setRateInput(raw);
     const parsed = parseFloat(raw);
@@ -123,14 +127,22 @@ export const PagosView: React.FC<PagosViewProps> = ({
     return payments.filter(p => p.urbanization.toLowerCase().includes(selectedUrbanization.toLowerCase()));
   }, [payments, selectedUrbanization]);
 
-  // Total efectivamente recaudado
+  // Total efectivamente recaudado (normalizando moneda con TC histórico de venta)
   const totalRecaudadoGeneralBs = useMemo(() => {
     const fromPayments = relevantPayments
       .filter(p => p.type === 'cliente' && p.status === 'Pagado')
-      .reduce((sum, p) => sum + (p.currency === 'Bs.' ? p.amount : p.amount * safeRate), 0);
-    const fromSales = relevantSales.reduce((sum, s) => sum + (s.totalPaid || 0), 0);
+      .reduce((sum, p) => {
+        const linkedSale = sales.find(s => s.id === p.saleId);
+        const rate = linkedSale?.exchangeRate && linkedSale.exchangeRate > 0 ? linkedSale.exchangeRate : safeRate;
+        return sum + (p.currency === 'Bs.' ? p.amount : Math.round(p.amount * rate));
+      }, 0);
+    const fromSales = relevantSales.reduce((sum, s) => {
+      const rate = s.exchangeRate && s.exchangeRate > 0 ? s.exchangeRate : safeRate;
+      const paidBs = s.currency === '$us.' ? Math.round((s.totalPaid || 0) * rate) : (s.totalPaid || 0);
+      return sum + paidBs;
+    }, 0);
     return Math.max(fromPayments, fromSales);
-  }, [relevantPayments, relevantSales, safeRate]);
+  }, [relevantPayments, relevantSales, sales, safeRate]);
 
   const totalRecaudadoUsd = Math.round(totalRecaudadoGeneralBs / safeRate);
 
@@ -142,8 +154,15 @@ export const PagosView: React.FC<PagosViewProps> = ({
 
   // Saldo por cobrar
   const saldoPendientePorCobrarBs = useMemo(() => {
-    return Math.max(0, relevantSales.reduce((acc, s) => acc + (s.pendingBalance || 0), 0));
-  }, [relevantSales]);
+    return Math.max(
+      0,
+      relevantSales.reduce((acc, s) => {
+        const rate = s.exchangeRate && s.exchangeRate > 0 ? s.exchangeRate : safeRate;
+        const pendingBs = s.currency === '$us.' ? Math.round((s.pendingBalance || 0) * rate) : (s.pendingBalance || 0);
+        return acc + pendingBs;
+      }, 0)
+    );
+  }, [relevantSales, safeRate]);
 
   // Lotes en Moratoria (Falta de pago)
   const lotsInMoratoria = useMemo(() => {
@@ -161,9 +180,18 @@ export const PagosView: React.FC<PagosViewProps> = ({
       const uLots = lots.filter(l => l.urbanizationId === u.id || l.urbanizationName === u.name);
       const uTotalBs = uLots.reduce((sum, l) => sum + (l.priceBs || 0), 0);
       const uTotalUsd = uLots.reduce((sum, l) => sum + (l.priceUsd || 0), 0);
-      const uSales = sales.filter(s => s.urbanization.toLowerCase().includes(u.name.toLowerCase()));
-      const uRecaudadoBs = uSales.reduce((sum, s) => sum + (s.totalPaid || 0), 0);
-      const uPendingBs = Math.max(0, uSales.reduce((sum, s) => sum + (s.pendingBalance || 0), 0));
+      const uSales = sales.filter(s => s.urbanization.toLowerCase() === u.name.toLowerCase());
+      const uRecaudadoBs = uSales.reduce((sum, s) => {
+        const rate = s.exchangeRate && s.exchangeRate > 0 ? s.exchangeRate : safeRate;
+        return sum + (s.currency === '$us.' ? Math.round((s.totalPaid || 0) * rate) : (s.totalPaid || 0));
+      }, 0);
+      const uPendingBs = Math.max(
+        0,
+        uSales.reduce((sum, s) => {
+          const rate = s.exchangeRate && s.exchangeRate > 0 ? s.exchangeRate : safeRate;
+          return sum + (s.currency === '$us.' ? Math.round((s.pendingBalance || 0) * rate) : (s.pendingBalance || 0));
+        }, 0)
+      );
       const uMoratoria = uLots.filter(l => l.status === 'En Moratoria');
       const uPct = uTotalBs > 0 ? Math.min(100, Math.round((uRecaudadoBs / uTotalBs) * 100)) : 0;
 
@@ -179,7 +207,7 @@ export const PagosView: React.FC<PagosViewProps> = ({
         pct: uPct
       };
     });
-  }, [urbanizations, lots, sales]);
+  }, [urbanizations, lots, sales, safeRate]);
 
   // Filter payments table
   const filteredPayments = useMemo(() => {
@@ -241,15 +269,18 @@ export const PagosView: React.FC<PagosViewProps> = ({
   const urbPaymentSummary = useMemo(() => {
     return urbanizations.map(u => {
       const uRecaudado = sales
-        .filter(s => s.urbanization.toLowerCase().includes(u.name.toLowerCase()))
-        .reduce((sum, s) => sum + (s.totalPaid || 0), 0);
+        .filter(s => s.urbanization.toLowerCase() === u.name.toLowerCase())
+        .reduce((sum, s) => {
+          const rate = s.exchangeRate && s.exchangeRate > 0 ? s.exchangeRate : safeRate;
+          return sum + (s.currency === '$us.' ? Math.round((s.totalPaid || 0) * rate) : (s.totalPaid || 0));
+        }, 0);
       return {
         name: u.name,
         amount: uRecaudado,
         img: u.image,
       };
     });
-  }, [urbanizations, sales]);
+  }, [urbanizations, sales, safeRate]);
 
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-[1700px] mx-auto font-sans">

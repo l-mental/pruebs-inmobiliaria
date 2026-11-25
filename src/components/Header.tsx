@@ -78,11 +78,11 @@ export const Header: React.FC<HeaderProps> = ({
             }`}>
               {isAdmin ? <ShieldCheck className="w-5 h-5" /> : <User className="w-5 h-5" />}
             </div>
-            <div className="text-left leading-tight hidden sm:block">
-              <p className="text-sm font-semibold text-white">
+            <div className="text-left leading-tight hidden sm:block max-w-[200px]">
+              <p className="text-sm font-semibold text-white truncate">
                 {currentUser.fullName}
               </p>
-              <p className="text-[11px] font-bold text-amber-300">
+              <p className="text-[11px] font-bold text-amber-300 truncate">
                 {isAdmin ? 'Administrador • Acceso Total' : 'Empleado • Uso Limitado'}
               </p>
             </div>

@@ -333,7 +333,7 @@ export const RegistrarPropiedadModal: React.FC<RegistrarPropiedadModalProps> = (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-3 border-t border-emerald-200/70">
                 <div>
                   <label className="block text-slate-800 font-extrabold mb-1 text-xs">
-                    Cédula de Identidad (CI) del Propietario (Opcional)
+                    Carnet de Identidad (CI) del Propietario (Opcional)
                   </label>
                   <input
                     type="text"

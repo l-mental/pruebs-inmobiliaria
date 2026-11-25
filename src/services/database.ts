@@ -125,6 +125,7 @@ const toLotRow = (l: Lot) => ({
   surface: l.surface,
   price_bs: l.priceBs,
   price_usd: l.priceUsd,
+  currency: l.currency ?? 'Bs.',
   status: l.status,
   buyer_name: l.buyerName ?? null,
   front: l.front,
@@ -149,6 +150,7 @@ const fromLotRow = (r: Record<string, unknown>): Lot => ({
   surface: Number(r.surface || 0),
   priceBs: Number(r.price_bs || 0),
   priceUsd: Number(r.price_usd || 0),
+  currency: (r.currency as Lot['currency']) || 'Bs.',
   status: (r.status as Lot['status']) || 'Disponible',
   buyerName: r.buyer_name ? String(r.buyer_name) : undefined,
   front: Number(r.front || 10),
@@ -270,6 +272,11 @@ const toSaleRow = (s: Sale) => ({
   modality: s.modality,
   amount: s.amount,
   currency: s.currency,
+  lot_id: s.lotId ?? null,
+  exchange_rate: s.exchangeRate ?? 6.96,
+  price_usd: s.priceUsd ?? null,
+  initial_payment: s.initialPayment ?? null,
+  installments_count: s.installmentsCount ?? null,
   status: s.status,
   seller_id: s.sellerId,
   seller_name: s.sellerName,
@@ -296,6 +303,11 @@ const fromSaleRow = (r: Record<string, unknown>): Sale => ({
   modality: (r.modality as Sale['modality']) || 'Contado',
   amount: Number(r.amount || 0),
   currency: (r.currency as Sale['currency']) || 'Bs.',
+  lotId: r.lot_id ? String(r.lot_id) : undefined,
+  exchangeRate: r.exchange_rate != null ? Number(r.exchange_rate) : undefined,
+  priceUsd: r.price_usd != null ? Number(r.price_usd) : undefined,
+  initialPayment: r.initial_payment != null ? Number(r.initial_payment) : undefined,
+  installmentsCount: r.installments_count != null ? Number(r.installments_count) : undefined,
   status: (r.status as Sale['status']) || 'En proceso',
   sellerId: String(r.seller_id || 'USR-ADMIN'),
   sellerName: String(r.seller_name || 'Administrador'),
@@ -435,9 +447,21 @@ export async function loadAllDataFromSupabase(): Promise<HydratedAppData | null>
     const rateVal = (settingRes.data?.value as { rate?: number } | undefined)?.rate;
     const exchangeRate = typeof rateVal === 'number' && rateVal > 0 ? rateVal : 6.96;
 
+    // Reconcile urbanization lot counters from actual lots so counts never drift
+    const reconciledUrbs = urbanizations.map((u) => {
+      const uLots = lots.filter((l) => l.urbanizationId === u.id);
+      return {
+        ...u,
+        totalLots: uLots.length,
+        availableLots: uLots.filter((l) => l.status === 'Disponible').length,
+        soldLots: uLots.filter((l) => l.status === 'Vendido').length,
+        reservedLots: uLots.filter((l) => l.status === 'Reservado').length,
+      };
+    });
+
     return {
       users,
-      urbanizations,
+      urbanizations: reconciledUrbs,
       lots,
       properties,
       clients,
@@ -483,6 +507,21 @@ export async function syncLot(lot: Lot) {
 export async function syncLots(lots: Lot[]) {
   if (!supabase || lots.length === 0) return;
   await supabase.from('lots').upsert(lots.map(toLotRow), { onConflict: 'id' });
+}
+
+export async function deleteLotsByIds(lotIds: string[]) {
+  if (!supabase || lotIds.length === 0) return;
+  await supabase.from('lots').delete().in('id', lotIds);
+}
+
+export async function syncSales(salesList: Sale[]) {
+  if (!supabase || salesList.length === 0) return;
+  await supabase.from('sales').upsert(salesList.map(toSaleRow), { onConflict: 'id' });
+}
+
+export async function syncPayments(paymentsList: Payment[]) {
+  if (!supabase || paymentsList.length === 0) return;
+  await supabase.from('payments').upsert(paymentsList.map(toPaymentRow), { onConflict: 'id' });
 }
 
 export async function syncProperty(prop: Property) {

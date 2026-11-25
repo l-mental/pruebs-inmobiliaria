@@ -20,10 +20,12 @@ import {
   Printer,
   Landmark
 } from 'lucide-react';
-import { Sale } from '../../types';
+import { Sale, Urbanization } from '../../types';
 
 interface VentasViewProps {
   sales: Sale[];
+  urbanizations?: Urbanization[];
+  exchangeRate?: number;
   onOpenContract: (sale: Sale) => void;
   onOpenClientProfile: (clientId: string) => void;
   onOpenNewSale: () => void;
@@ -33,6 +35,8 @@ interface VentasViewProps {
 
 export const VentasView: React.FC<VentasViewProps> = ({
   sales,
+  urbanizations = [],
+  exchangeRate = 6.96,
   onOpenContract,
   onOpenClientProfile,
   onOpenNewSale,
@@ -82,36 +86,41 @@ export const VentasView: React.FC<VentasViewProps> = ({
   // Active sale object
   const activeSale = sales.find(s => s.id === activeSaleId) || sales[0];
 
-  // Totals for the cards
+  const safeRate = exchangeRate > 0 ? exchangeRate : 6.96;
+
+  // Totals for the cards (normalizing USD sales using historical exchange rate)
   const totalSalesCount = sales.length;
   const contadoCount = sales.filter(s => s.modality === 'Contado').length;
   const creditoCount = sales.filter(s => s.modality === 'Crédito').length;
-  const totalSoldAmount = sales.reduce((acc, s) => acc + s.amount, 0);
+  const totalSoldAmount = sales.reduce((acc, s) => {
+    const rate = s.exchangeRate && s.exchangeRate > 0 ? s.exchangeRate : safeRate;
+    return acc + (s.currency === '$us.' ? Math.round(s.amount * rate) : s.amount);
+  }, 0);
 
-  // Urbanization counts for bar chart
+  // Dynamic urbanization list and counts for bar chart + filter dropdown
+  const urbanizationNames = useMemo(() => {
+    const fromUrbs = urbanizations.map(u => u.name).filter(Boolean);
+    const fromSales = sales.map(s => s.urbanization).filter(Boolean);
+    return Array.from(new Set([...fromUrbs, ...fromSales]));
+  }, [urbanizations, sales]);
+
   const urbStats = useMemo(() => {
-    const counts: Record<string, number> = {
-      'Villa Bonita': 0,
-      'Los Pinos': 0,
-      'Valle Verde': 0,
-      'El Mirador': 0,
-      'Otra': 0
-    };
+    const counts: Record<string, number> = {};
+    urbanizationNames.forEach(name => {
+      counts[name] = 0;
+    });
     sales.forEach(s => {
-      if (counts[s.urbanization] !== undefined) {
-        counts[s.urbanization] += 1;
-      } else {
-        counts['Otra'] += 1;
-      }
+      const key = s.urbanization || 'Otra';
+      counts[key] = (counts[key] || 0) + 1;
     });
     return counts;
-  }, [sales]);
+  }, [sales, urbanizationNames]);
 
   const maxUrbCount = Math.max(...Object.values(urbStats), 1);
 
-  // SVG calculations for the donut chart (58% Contado, 42% Crédito)
-  const contadoPercent = Math.round((contadoCount / totalSalesCount) * 100) || 58;
-  const creditoPercent = 100 - contadoPercent;
+  // SVG calculations for the donut chart
+  const contadoPercent = totalSalesCount > 0 ? Math.round((contadoCount / totalSalesCount) * 100) : 0;
+  const creditoPercent = totalSalesCount > 0 ? 100 - contadoPercent : 0;
   const strokeDashoffsetCredito = 2 * Math.PI * 40 * (1 - contadoPercent / 100);
 
   return (
@@ -201,7 +210,7 @@ export const VentasView: React.FC<VentasViewProps> = ({
           </div>
           <div>
             <p className="text-xs font-semibold text-slate-500">Monto total vendido</p>
-            <p className="text-2xl font-black text-slate-900 leading-tight mt-0.5">
+            <p className="text-2xl font-black text-slate-900 leading-tight mt-0.5 tabular-nums">
               Bs. {totalSoldAmount.toLocaleString('es-BO')}
             </p>
             <p className="text-[11px] text-slate-500 mt-0.5">en el mes</p>
@@ -391,11 +400,9 @@ export const VentasView: React.FC<VentasViewProps> = ({
                 className="w-full appearance-none pl-3.5 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600 cursor-pointer"
               >
                 <option value="Todas las urbanizaciones">Todas las urbanizaciones</option>
-                <option value="Villa Bonita">Villa Bonita</option>
-                <option value="Los Pinos">Los Pinos</option>
-                <option value="Valle Verde">Valle Verde</option>
-                <option value="El Mirador">El Mirador</option>
-                <option value="Otra">Otra</option>
+                {urbanizationNames.map((urbName) => (
+                  <option key={urbName} value={urbName}>{urbName}</option>
+                ))}
               </select>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
@@ -461,11 +468,11 @@ export const VentasView: React.FC<VentasViewProps> = ({
                           <td className="py-3.5 px-4 text-slate-500">
                             {sale.date}
                           </td>
-                          <td className="py-3.5 px-4 text-slate-900">
+                          <td className="py-3.5 px-4 text-slate-900 wrap-anywhere">
                             {sale.clientName}
                           </td>
                           <td className="py-3.5 px-4 text-slate-600">
-                            <div className="font-semibold text-slate-800">{sale.urbanization} - {sale.lot}</div>
+                            <div className="font-semibold text-slate-800 wrap-anywhere">{sale.urbanization} - {sale.lot}</div>
                             {sale.latitude && sale.longitude ? (
                               <a
                                 href={`https://www.google.com/maps?q=${sale.latitude},${sale.longitude}`}
@@ -476,7 +483,7 @@ export const VentasView: React.FC<VentasViewProps> = ({
                                 title="Ver en Google Maps"
                               >
                                 <MapPin className="w-3 h-3 text-emerald-600 flex-shrink-0" />
-                                <span>{sale.latitude.toFixed(4)}, {sale.longitude.toFixed(4)}</span>
+                                <span className="tabular-nums">{sale.latitude.toFixed(4)}, {sale.longitude.toFixed(4)}</span>
                               </a>
                             ) : null}
                           </td>
@@ -491,8 +498,8 @@ export const VentasView: React.FC<VentasViewProps> = ({
                               {sale.modality}
                             </span>
                           </td>
-                          <td className="py-3.5 px-4 font-bold text-slate-900">
-                            Bs. {sale.amount.toLocaleString('es-BO')}
+                          <td className="py-3.5 px-4 font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                            {sale.currency || 'Bs.'} {sale.amount.toLocaleString('es-BO')}
                           </td>
                           <td className="py-3.5 px-4">
                             <span
@@ -671,8 +678,8 @@ export const VentasView: React.FC<VentasViewProps> = ({
 
               <div className="flex items-center justify-between py-1">
                 <span className="text-slate-500">Precio:</span>
-                <span className="font-bold text-slate-900">
-                  Bs. {activeSale.amount.toLocaleString('es-BO')}
+                <span className="font-bold text-slate-900 tabular-nums">
+                  {activeSale.currency || 'Bs.'} {activeSale.amount.toLocaleString('es-BO')}
                 </span>
               </div>
 

@@ -181,12 +181,12 @@ export const PropiedadesView: React.FC<PropiedadesViewProps> = ({
                       {prop.propertyName}
                     </span>
                   )}
-                  <h3 className="font-black text-slate-900 text-lg leading-snug">
+                  <h3 className="font-black text-slate-900 text-lg leading-snug wrap-anywhere">
                     {prop.title}
                   </h3>
                   <p className="text-sm text-slate-600 font-semibold flex items-center gap-1.5">
                     <MapPin className="w-4 h-4 text-emerald-700 flex-shrink-0" />
-                    <span>{prop.location}</span>
+                    <span className="wrap-anywhere">{prop.location}</span>
                   </p>
 
                   {/* NOMBRES DE PROPIETARIOS / TITULARES */}
@@ -242,7 +242,7 @@ export const PropiedadesView: React.FC<PropiedadesViewProps> = ({
                 <div className="flex items-center justify-between pt-1">
                   <div>
                     <span className="text-xs text-slate-500 block font-bold uppercase">Precio Total</span>
-                    <p className="text-2xl font-black text-emerald-950">
+                    <p className="text-2xl font-black text-emerald-950 tabular-nums">
                       {prop.currency} {prop.price.toLocaleString('es-BO')}
                       {prop.period && <span className="text-sm font-bold text-slate-500">{prop.period}</span>}
                     </p>
