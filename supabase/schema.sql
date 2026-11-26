@@ -197,7 +197,7 @@ CREATE TABLE IF NOT EXISTS public.app_settings (
 );
 
 -- ============================================================================
--- DATOS SEMILLA INICIALES (Usuarios por defecto y Tipo de Cambio)
+-- DATOS SEMILLA INICIALES (Único usuario administrador por defecto y Tipo de Cambio)
 -- ============================================================================
 INSERT INTO public.system_users (id, full_name, username, password, role, position, active, created_at, permissions)
 VALUES
@@ -211,17 +211,6 @@ VALUES
     TRUE,
     '2025-05-01',
     '{"viewTerrenos":true,"manageUrbanizations":true,"viewPropiedades":true,"manageProperties":true,"viewClientes":true,"viewVentas":true,"createSales":true,"viewPagos":true,"createPayments":true,"manageExchangeRate":true,"manageUsers":true}'::jsonb
-  ),
-  (
-    'USR-EMP-1',
-    'Juan Pérez',
-    'empleado',
-    'empleado123',
-    'employee',
-    'Asesor Comercial (Uso Limitado)',
-    TRUE,
-    '2025-05-10',
-    '{"viewTerrenos":true,"manageUrbanizations":false,"viewPropiedades":true,"manageProperties":false,"viewClientes":true,"viewVentas":true,"createSales":true,"viewPagos":false,"createPayments":false,"manageExchangeRate":false,"manageUsers":false}'::jsonb
   )
 ON CONFLICT (id) DO NOTHING;
 

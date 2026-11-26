@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
 import { InicioView } from './components/views/InicioView';
@@ -53,10 +53,40 @@ import {
 } from './services/database';
 
 import { TabType, Sale, Payment, Property, Urbanization, Lot, Client, SystemUser, ActivityItem } from './types';
+import {
+  LOGIN_PATH,
+  TAB_ROUTES,
+  TAB_TITLES,
+  normalizePathname,
+  parseTabFromPathname,
+  canAccessTab,
+  getDefaultTabForUser,
+} from './utils/routes';
 
-const USERS_STORAGE_KEY = 'nr_system_users_v1';
-const SESSION_STORAGE_KEY = 'nr_active_user_id_v1';
-const DATA_STORAGE_PREFIX = 'nr_data_v1_';
+const USERS_STORAGE_KEY = 'nr_system_users_v2';
+const SESSION_STORAGE_KEY = 'nr_active_user_id_v2';
+const DATA_STORAGE_PREFIX = 'nr_data_v2_';
+const ADMIN_PWD_SYNC_KEY = 'nr_admin_pwd_v3_synced';
+
+function cleanupLegacyV1Storage() {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem('nr_system_users_v1');
+    localStorage.removeItem('nr_active_user_id_v1');
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('nr_data_v1_')) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+cleanupLegacyV1Storage();
 
 function loadLocal<T>(key: string, fallback: T): T {
   try {
@@ -79,11 +109,27 @@ function saveLocal<T>(key: string, value: T) {
 const loadInitialUsers = (): SystemUser[] => {
   try {
     const raw = localStorage.getItem(USERS_STORAGE_KEY);
-    if (!raw) return DEFAULT_SYSTEM_USERS;
+    if (!raw) {
+      localStorage.setItem(ADMIN_PWD_SYNC_KEY, '1');
+      return DEFAULT_SYSTEM_USERS;
+    }
     const parsed = JSON.parse(raw) as SystemUser[];
-    if (!Array.isArray(parsed) || parsed.length === 0) return DEFAULT_SYSTEM_USERS;
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      localStorage.setItem(ADMIN_PWD_SYNC_KEY, '1');
+      return DEFAULT_SYSTEM_USERS;
+    }
     const hasAdmin = parsed.some((u) => u.id === 'USR-ADMIN' || u.username.toLowerCase() === 'admin');
-    return hasAdmin ? parsed : [DEFAULT_SYSTEM_USERS[0], ...parsed];
+    let usersList = hasAdmin ? parsed : [DEFAULT_SYSTEM_USERS[0], ...parsed];
+
+    if (!localStorage.getItem(ADMIN_PWD_SYNC_KEY)) {
+      usersList = usersList.map((u) =>
+        u.id === 'USR-ADMIN' && u.password === 'admin12345'
+          ? { ...u, password: DEFAULT_SYSTEM_USERS[0].password }
+          : u
+      );
+      localStorage.setItem(ADMIN_PWD_SYNC_KEY, '1');
+    }
+    return usersList;
   } catch {
     return DEFAULT_SYSTEM_USERS;
   }
@@ -130,8 +176,14 @@ export default function App() {
 
   const currentUser = systemUsers.find((u) => u.id === activeUserId && u.active) || null;
 
-  // Navigation State
-  const [currentTab, setCurrentTab] = useState<TabType>('inicio');
+  // Navigation & URL Routing State
+  const intendedTabRef = useRef<TabType | null>(
+    typeof window !== 'undefined' ? parseTabFromPathname(window.location.pathname) : null
+  );
+  const [currentTab, setCurrentTab] = useState<TabType>(() => {
+    if (typeof window === 'undefined') return 'inicio';
+    return parseTabFromPathname(window.location.pathname) || 'inicio';
+  });
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // Core Data States (con respaldo automático local + sincronización Supabase opcional)
@@ -611,24 +663,96 @@ export default function App() {
     void syncExchangeRate(nextRate);
   };
 
+  // Synchronize URL pathname and browser title with auth + permissions + active tab
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const currentPath = normalizePathname(window.location.pathname);
+
+    if (!currentUser) {
+      if (currentPath !== LOGIN_PATH) {
+        window.history.replaceState({ auth: false }, '', LOGIN_PATH);
+      }
+      document.title = 'Iniciar Sesión | Inmobiliaria Nuevas Raíces';
+      return;
+    }
+
+    const validTab = canAccessTab(currentTab, currentUser)
+      ? currentTab
+      : getDefaultTabForUser(currentUser);
+
+    if (validTab !== currentTab) {
+      setCurrentTab(validTab);
+    }
+
+    const expectedPath = TAB_ROUTES[validTab];
+    if (currentPath !== expectedPath) {
+      window.history.replaceState({ tab: validTab }, '', expectedPath);
+    }
+    document.title = `${TAB_TITLES[validTab]} | Inmobiliaria Nuevas Raíces`;
+  }, [currentUser, currentTab]);
+
+  // Support browser Back / Forward buttons with auth & permission checks
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handlePopState = () => {
+      if (!currentUser) {
+        if (normalizePathname(window.location.pathname) !== LOGIN_PATH) {
+          window.history.replaceState({ auth: false }, '', LOGIN_PATH);
+        }
+        return;
+      }
+
+      const parsedTab = parseTabFromPathname(window.location.pathname);
+      if (parsedTab && canAccessTab(parsedTab, currentUser)) {
+        setCurrentTab(parsedTab);
+      } else {
+        const fallback = getDefaultTabForUser(currentUser);
+        setCurrentTab(fallback);
+        window.history.replaceState({ tab: fallback }, '', TAB_ROUTES[fallback]);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [currentUser]);
+
   const handleLoginSuccess = (user: SystemUser) => {
+    const intended = intendedTabRef.current;
+    const targetTab =
+      intended && canAccessTab(intended, user) ? intended : getDefaultTabForUser(user);
+    intendedTabRef.current = null;
+
     setActiveUserId(user.id);
-    setCurrentTab('inicio');
+    setCurrentTab(targetTab);
     try {
       localStorage.setItem(SESSION_STORAGE_KEY, user.id);
     } catch {
       // Ignore storage error
     }
+    if (typeof window !== 'undefined') {
+      window.history.pushState({ tab: targetTab }, '', TAB_ROUTES[targetTab]);
+    }
   };
 
   const handleLogout = () => {
+    intendedTabRef.current = null;
     setActiveUserId(null);
     setCurrentTab('inicio');
     setIsMobileMenuOpen(false);
+    setIsNewSaleModalOpen(false);
+    setIsNewPaymentModalOpen(false);
+    setIsNewPropertyModalOpen(false);
+    setContractSale(null);
+    setSelectedProperty(null);
+    setPaymentPlanClient(null);
+    setPaymentPlanSale(null);
     try {
       localStorage.removeItem(SESSION_STORAGE_KEY);
     } catch {
       // Ignore storage error
+    }
+    if (typeof window !== 'undefined') {
+      window.history.pushState({ auth: false }, '', LOGIN_PATH);
     }
   };
 
@@ -648,34 +772,18 @@ export default function App() {
     void removeUserFromDb(userId);
   };
 
-  const canAccessTab = (tab: TabType, user: SystemUser): boolean => {
-    const p = user.permissions;
-    switch (tab) {
-      case 'inicio':
-        return true;
-      case 'terrenos':
-        return p.viewTerrenos;
-      case 'propiedades':
-        return p.viewPropiedades;
-      case 'clientes':
-        return p.viewClientes;
-      case 'ventas':
-        return p.viewVentas;
-      case 'pagos':
-        return p.viewPagos;
-      case 'usuarios':
-        return p.manageUsers;
-      default:
-        return false;
-    }
-  };
-
   const handleSelectTab = (tab: TabType) => {
     if (!currentUser) return;
-    if (canAccessTab(tab, currentUser)) {
-      setCurrentTab(tab);
-    } else {
-      setCurrentTab('inicio');
+    const targetTab = canAccessTab(tab, currentUser)
+      ? tab
+      : getDefaultTabForUser(currentUser);
+    setCurrentTab(targetTab);
+
+    if (typeof window !== 'undefined') {
+      const targetPath = TAB_ROUTES[targetTab];
+      if (normalizePathname(window.location.pathname) !== targetPath) {
+        window.history.pushState({ tab: targetTab }, '', targetPath);
+      }
     }
   };
 
@@ -684,7 +792,9 @@ export default function App() {
   }
 
   const perms = currentUser.permissions;
-  const effectiveTab: TabType = canAccessTab(currentTab, currentUser) ? currentTab : 'inicio';
+  const effectiveTab: TabType = canAccessTab(currentTab, currentUser)
+    ? currentTab
+    : getDefaultTabForUser(currentUser);
 
   return (
     <div className="min-h-screen bg-[#f8faf9] flex flex-col font-sans text-slate-800">

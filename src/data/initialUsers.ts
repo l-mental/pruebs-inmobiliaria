@@ -40,15 +40,4 @@ export const DEFAULT_SYSTEM_USERS: SystemUser[] = [
     createdAt: '2025-05-01',
     permissions: { ...ADMIN_PERMISSIONS },
   },
-  {
-    id: 'USR-EMP-1',
-    fullName: 'Juan Pérez',
-    username: 'empleado',
-    password: 'empleado123',
-    role: 'employee',
-    position: 'Asesor Comercial (Uso Limitado)',
-    active: true,
-    createdAt: '2025-05-10',
-    permissions: { ...LIMITED_EMPLOYEE_PERMISSIONS },
-  },
 ];

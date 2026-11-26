@@ -8,6 +8,7 @@ import {
   Lock
 } from 'lucide-react';
 import { NavTab, SystemUserRole, UserPermissions } from '../types';
+import { TAB_ROUTES } from '../utils/routes';
 
 interface SidebarProps {
   currentTab: NavTab;
@@ -139,9 +140,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {visibleItems.map((item) => {
           const isActive = currentTab === item.id;
           return (
-            <button
+            <a
               key={item.id}
-              onClick={() => {
+              href={TAB_ROUTES[item.id]}
+              onClick={(e) => {
+                e.preventDefault();
                 onSelectTab(item.id);
                 onCloseMobile?.();
               }}
@@ -153,7 +156,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               {item.renderIcon(isActive)}
               <span className="tracking-wide">{item.label}</span>
-            </button>
+            </a>
           );
         })}
 

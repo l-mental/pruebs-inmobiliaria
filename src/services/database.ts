@@ -9,15 +9,6 @@ import {
   SystemUser,
   Urbanization,
 } from '../types';
-import {
-  initialActivities,
-  initialClients,
-  initialLots,
-  initialPayments,
-  initialProperties,
-  initialSales,
-  initialUrbanizations,
-} from '../data/initialData';
 import { DEFAULT_SYSTEM_USERS } from '../data/initialUsers';
 
 export interface HydratedAppData {
@@ -384,6 +375,42 @@ export async function loadAllDataFromSupabase(): Promise<HydratedAppData | null>
   if (!isSupabaseConfigured || !supabase) return null;
 
   try {
+    const resetFlagRes = await supabase
+      .from('app_settings')
+      .select('key')
+      .eq('key', 'reset_v2_only_admin')
+      .maybeSingle();
+
+    if (!resetFlagRes.error && !resetFlagRes.data) {
+      await Promise.all([
+        supabase.from('payments').delete().not('id', 'is', null),
+        supabase.from('sales').delete().not('id', 'is', null),
+        supabase.from('lots').delete().not('id', 'is', null),
+        supabase.from('urbanizations').delete().not('id', 'is', null),
+        supabase.from('properties').delete().not('id', 'is', null),
+        supabase.from('clients').delete().not('id', 'is', null),
+        supabase.from('activities').delete().not('id', 'is', null),
+      ]);
+      await supabase.from('system_users').delete().neq('id', 'USR-ADMIN');
+      await supabase.from('system_users').upsert(DEFAULT_SYSTEM_USERS.map(toUserRow), { onConflict: 'id' });
+      await supabase
+        .from('app_settings')
+        .upsert({ key: 'reset_v2_only_admin', value: { completed: true } }, { onConflict: 'key' });
+    }
+
+    const adminPwdSyncRes = await supabase
+      .from('app_settings')
+      .select('key')
+      .eq('key', 'sync_admin_pwd_v3')
+      .maybeSingle();
+
+    if (!adminPwdSyncRes.error && !adminPwdSyncRes.data) {
+      await supabase.from('system_users').upsert(DEFAULT_SYSTEM_USERS.map(toUserRow), { onConflict: 'id' });
+      await supabase
+        .from('app_settings')
+        .upsert({ key: 'sync_admin_pwd_v3', value: { completed: true } }, { onConflict: 'key' });
+    }
+
     const [
       usersRes,
       urbsRes,
@@ -416,33 +443,13 @@ export async function loadAllDataFromSupabase(): Promise<HydratedAppData | null>
       users = DEFAULT_SYSTEM_USERS;
     }
 
-    let urbanizations = (urbsRes.data || []).map(fromUrbRow);
-    let lots = (lotsRes.data || []).map(fromLotRow);
-    let properties = (propsRes.data || []).map(fromPropertyRow);
-    let clients = (clientsRes.data || []).map(fromClientRow);
-    let sales = (salesRes.data || []).map(fromSaleRow);
-    let payments = (paymentsRes.data || []).map(fromPaymentRow);
-    let activities = (activitiesRes.data || []).map(fromActivityRow);
-
-    // Seed initial real estate catalog if Supabase tables are brand new & empty
-    if (urbanizations.length === 0 && lots.length === 0) {
-      await Promise.all([
-        supabase.from('urbanizations').upsert(initialUrbanizations.map(toUrbRow), { onConflict: 'id' }),
-        supabase.from('lots').upsert(initialLots.map(toLotRow), { onConflict: 'id' }),
-        supabase.from('properties').upsert(initialProperties.map(toPropertyRow), { onConflict: 'id' }),
-        supabase.from('clients').upsert(initialClients.map(toClientRow), { onConflict: 'id' }),
-        supabase.from('sales').upsert(initialSales.map(toSaleRow), { onConflict: 'id' }),
-        supabase.from('payments').upsert(initialPayments.map(toPaymentRow), { onConflict: 'id' }),
-        supabase.from('activities').upsert(initialActivities.map(toActivityRow), { onConflict: 'id' }),
-      ]);
-      urbanizations = initialUrbanizations;
-      lots = initialLots;
-      properties = initialProperties;
-      clients = initialClients;
-      sales = initialSales;
-      payments = initialPayments;
-      activities = initialActivities;
-    }
+    const urbanizations = (urbsRes.data || []).map(fromUrbRow);
+    const lots = (lotsRes.data || []).map(fromLotRow);
+    const properties = (propsRes.data || []).map(fromPropertyRow);
+    const clients = (clientsRes.data || []).map(fromClientRow);
+    const sales = (salesRes.data || []).map(fromSaleRow);
+    const payments = (paymentsRes.data || []).map(fromPaymentRow);
+    const activities = (activitiesRes.data || []).map(fromActivityRow);
 
     const rateVal = (settingRes.data?.value as { rate?: number } | undefined)?.rate;
     const exchangeRate = typeof rateVal === 'number' && rateVal > 0 ? rateVal : 6.96;

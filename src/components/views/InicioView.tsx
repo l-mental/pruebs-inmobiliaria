@@ -628,24 +628,30 @@ export const InicioView: React.FC<InicioViewProps> = ({
 
             {/* Activities list */}
             <div className="divide-y divide-slate-100 mt-1">
-              {activitiesList.map((item) => (
-                <div key={item.id} className="py-3 flex items-start gap-3">
-                  <div className={`w-8 h-8 rounded-full ${item.color} flex items-center justify-center flex-shrink-0 mt-0.5 shadow-xs`}>
-                    {item.icon}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-slate-900 leading-snug wrap-anywhere">
-                      {item.title}
-                    </p>
-                    <p className="text-xs text-slate-500 wrap-anywhere mt-0.5 font-normal">
-                      {item.subtitle}
-                    </p>
-                  </div>
-                  <span className="text-[11px] text-slate-400 font-mono flex-shrink-0 mt-0.5">
-                    {item.time}
-                  </span>
+              {activitiesList.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400 font-medium">
+                  Aún no hay movimientos registrados.
                 </div>
-              ))}
+              ) : (
+                activitiesList.map((item) => (
+                  <div key={item.id} className="py-3 flex items-start gap-3">
+                    <div className={`w-8 h-8 rounded-full ${item.color} flex items-center justify-center flex-shrink-0 mt-0.5 shadow-xs`}>
+                      {item.icon}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-slate-900 leading-snug wrap-anywhere">
+                        {item.title}
+                      </p>
+                      <p className="text-xs text-slate-500 wrap-anywhere mt-0.5 font-normal">
+                        {item.subtitle}
+                      </p>
+                    </div>
+                    <span className="text-[11px] text-slate-400 font-mono flex-shrink-0 mt-0.5">
+                      {item.time}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -699,24 +705,30 @@ export const InicioView: React.FC<InicioViewProps> = ({
               Historial de Actividades Recientes
             </h3>
             <div className="divide-y divide-slate-100 max-h-96 overflow-y-auto pr-1">
-              {activitiesList.map((item) => (
-                <div key={item.id} className="py-3 flex items-start gap-3">
-                  <div className={`w-8 h-8 rounded-full ${item.color} flex items-center justify-center flex-shrink-0 mt-0.5 shadow-xs`}>
-                    {item.icon}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-bold text-slate-900">
-                      {item.title}
-                    </p>
-                    <p className="text-xs text-slate-500">
-                      {item.subtitle}
-                    </p>
-                  </div>
-                  <span className="text-xs text-slate-400 font-mono">
-                    {item.time}
-                  </span>
+              {activitiesList.length === 0 ? (
+                <div className="py-10 text-center text-sm text-slate-400 font-medium">
+                  Aún no hay movimientos registrados.
                 </div>
-              ))}
+              ) : (
+                activitiesList.map((item) => (
+                  <div key={item.id} className="py-3 flex items-start gap-3">
+                    <div className={`w-8 h-8 rounded-full ${item.color} flex items-center justify-center flex-shrink-0 mt-0.5 shadow-xs`}>
+                      {item.icon}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-bold text-slate-900">
+                        {item.title}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {item.subtitle}
+                      </p>
+                    </div>
+                    <span className="text-xs text-slate-400 font-mono">
+                      {item.time}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
             <button
               onClick={() => setShowAllActivitiesModal(false)}

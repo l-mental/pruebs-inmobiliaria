@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, User, Eye, EyeOff, LogIn, ShieldCheck, UserCheck, AlertCircle } from 'lucide-react';
+import { Lock, User, Eye, EyeOff, LogIn, AlertCircle } from 'lucide-react';
 import { SystemUser } from '../../types';
 import { Logo } from '../Logo';
 
@@ -40,12 +40,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ users, onLoginSuccess }) =
     onLoginSuccess(foundUser);
   };
 
-  const fillCredentials = (u: string, p: string) => {
-    setUsername(u);
-    setPassword(p);
-    setErrorMsg('');
-  };
-
   return (
     <div className="min-h-screen bg-gradient-to-br from-[#051e13] via-[#072a1b] to-[#114c33] flex items-center justify-center p-4 sm:p-6 font-sans">
       <div className="w-full max-w-4xl bg-white rounded-3xl shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 border border-emerald-700/30">
@@ -65,51 +59,15 @@ export const LoginView: React.FC<LoginViewProps> = ({ users, onLoginSuccess }) =
                 Control Integral de Urbanizaciones y Ventas
               </h1>
               <p className="text-xs sm:text-sm text-emerald-100/85 leading-relaxed">
-                Accede con tu cuenta de Administrador o Empleado para gestionar terrenos, propiedades, clientes y planes de pago.
+                Accede con tu cuenta autorizada para gestionar terrenos, propiedades, clientes y planes de pago.
               </p>
             </div>
           </div>
 
-          {/* Quick reference card for default users */}
-          <div className="relative z-10 mt-8 p-4 rounded-2xl bg-black/25 border border-emerald-400/25 space-y-3">
-            <p className="text-[11px] font-black uppercase tracking-wider text-amber-300">
-              Accesos Predeterminados del Sistema
+          <div className="relative z-10 mt-8 pt-4 border-t border-emerald-400/20">
+            <p className="font-serif-brand text-xs italic text-amber-200/95">
+              &ldquo;Más que terrenos... creamos tu futuro.&rdquo;
             </p>
-            <div className="space-y-2 text-xs">
-              <button
-                type="button"
-                onClick={() => fillCredentials('admin', 'admin123')}
-                className="w-full text-left p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 transition-colors flex items-center justify-between cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <ShieldCheck className="w-4 h-4 text-amber-300 shrink-0" />
-                  <div>
-                    <p className="font-extrabold text-white">Administrador (Total)</p>
-                    <p className="text-[11px] text-emerald-200">
-                      Usuario: <span className="font-mono font-bold text-white">admin</span> &bull; Clave: <span className="font-mono font-bold text-white">admin123</span>
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[10px] font-bold text-amber-300 underline shrink-0">Usar</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => fillCredentials('empleado', 'empleado123')}
-                className="w-full text-left p-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 transition-colors flex items-center justify-between cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <UserCheck className="w-4 h-4 text-emerald-300 shrink-0" />
-                  <div>
-                    <p className="font-extrabold text-white">Empleado (Uso Limitado)</p>
-                    <p className="text-[11px] text-emerald-200">
-                      Usuario: <span className="font-mono font-bold text-white">empleado</span> &bull; Clave: <span className="font-mono font-bold text-white">empleado123</span>
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[10px] font-bold text-emerald-300 underline shrink-0">Usar</span>
-              </button>
-            </div>
           </div>
         </div>
 
@@ -142,7 +100,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ users, onLoginSuccess }) =
                   <input
                     type="text"
                     autoFocus
-                    placeholder="Ej. admin o empleado"
+                    autoComplete="username"
+                    placeholder="Ingresa tu usuario"
                     value={username}
                     onChange={(e) => {
                       setUsername(e.target.value);

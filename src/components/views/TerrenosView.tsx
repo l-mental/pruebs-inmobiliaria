@@ -403,11 +403,15 @@ export const TerrenosView: React.FC<TerrenosViewProps> = ({
               className="text-xs font-black text-slate-900 bg-transparent focus:outline-none cursor-pointer w-full sm:w-auto"
               aria-label="Seleccionar urbanización"
             >
-              {urbanizations.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name}
-                </option>
-              ))}
+              {urbanizations.length === 0 ? (
+                <option value="URB-EMPTY">Sin urbanizaciones</option>
+              ) : (
+                urbanizations.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -443,43 +447,74 @@ export const TerrenosView: React.FC<TerrenosViewProps> = ({
               </button>
 
               {urbanizations.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingUrbanization(currentUrb);
-                    setIsCondoModalOpen(true);
-                  }}
-                  className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold rounded-xl shadow-2xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Edit3 className="w-3.5 h-3.5" />
-                  <span>Editar Urb.</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingUrbanization(currentUrb);
+                      setIsCondoModalOpen(true);
+                    }}
+                    className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 text-xs font-bold rounded-xl shadow-2xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Editar Urb.</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsNewManzanoOpen(true)}
+                    className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-200 text-xs font-bold rounded-xl shadow-2xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>+ Manzano</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLot(null);
+                      setIsLotModalOpen(true);
+                    }}
+                    className="px-3.5 py-2 bg-[#0e3d2b] hover:bg-[#07241a] text-white text-xs font-black rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-amber-300" />
+                    <span>+ Terreno</span>
+                  </button>
+                </>
               )}
-
-              <button
-                type="button"
-                onClick={() => setIsNewManzanoOpen(true)}
-                className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 border border-emerald-200 text-xs font-bold rounded-xl shadow-2xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>+ Manzano</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingLot(null);
-                  setIsLotModalOpen(true);
-                }}
-                className="px-3.5 py-2 bg-[#0e3d2b] hover:bg-[#07241a] text-white text-xs font-black rounded-xl shadow-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5 text-amber-300" />
-                <span>+ Terreno</span>
-              </button>
             </div>
           )}
         </div>
       </div>
+
+      {urbanizations.length === 0 && (
+        <div className="bg-white rounded-2xl border border-dashed border-emerald-300 p-6 sm:p-8 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-800 flex items-center justify-center mx-auto">
+            <Building2 className="w-6 h-6" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-base font-black text-slate-900">
+              No hay urbanizaciones registradas
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-500 max-w-md mx-auto">
+              El sistema está limpio y listo. Crea tu primera urbanización para modelar su plano horizontal, manzanos, lotes y coordenadas en el mapa.
+            </p>
+          </div>
+          {canManageUrbanizations && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingUrbanization(null);
+                setIsCondoModalOpen(true);
+              }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0e3d2b] hover:bg-[#07241a] text-white text-xs font-black rounded-xl shadow-xs cursor-pointer"
+            >
+              <Plus className="w-4 h-4 text-amber-300" />
+              <span>Crear Primera Urbanización</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 2. 4 KPI CARDS (NO OVERFLOW, TABULAR NUMS) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
