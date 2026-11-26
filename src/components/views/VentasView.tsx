@@ -84,7 +84,7 @@ export const VentasView: React.FC<VentasViewProps> = ({
   const totalPages = Math.max(1, Math.ceil(filteredSales.length / pageSize));
 
   // Active sale object
-  const activeSale = sales.find(s => s.id === activeSaleId) || sales[0];
+  const activeSale = sales.find(s => s.id === activeSaleId) || sales[0] || null;
 
   const safeRate = exchangeRate > 0 ? exchangeRate : 6.96;
 
@@ -342,33 +342,39 @@ export const VentasView: React.FC<VentasViewProps> = ({
               </h3>
 
               {/* Bar Chart Container */}
-              <div className="flex items-end justify-between gap-3 h-40 pt-4 px-2">
-                {Object.entries(urbStats).map(([name, count]) => {
-                  const heightPercent = Math.max(15, (count / maxUrbCount) * 100);
-                  const isHighest = count === maxUrbCount;
-                  return (
-                    <div key={name} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
-                      {/* Count number label on top */}
-                      <span className="text-xs font-bold text-slate-700">
-                        {count}
-                      </span>
-                      {/* Bar */}
-                      <div 
-                        className={`w-full max-w-[36px] rounded-t-md transition-all duration-300 ${
-                          isHighest 
-                            ? 'bg-[#0f4e34]' 
-                            : 'bg-emerald-600/80 hover:bg-emerald-700'
-                        }`}
-                        style={{ height: `${heightPercent}%` }}
-                      />
-                      {/* X label */}
-                      <span className="text-[10px] text-slate-500 text-center font-medium truncate w-full" title={name}>
-                        {name}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+              {Object.keys(urbStats).length === 0 ? (
+                <div className="h-40 flex items-center justify-center text-xs text-slate-400 font-medium text-center px-4">
+                  Aún no hay urbanizaciones o ventas registradas para graficar.
+                </div>
+              ) : (
+                <div className="flex items-end justify-between gap-3 h-40 pt-4 px-2">
+                  {Object.entries(urbStats).map(([name, count]) => {
+                    const heightPercent = Math.max(15, (count / maxUrbCount) * 100);
+                    const isHighest = count === maxUrbCount && count > 0;
+                    return (
+                      <div key={name} className="flex-1 flex flex-col items-center gap-2 h-full justify-end">
+                        {/* Count number label on top */}
+                        <span className="text-xs font-bold text-slate-700">
+                          {count}
+                        </span>
+                        {/* Bar */}
+                        <div 
+                          className={`w-full max-w-[36px] rounded-t-md transition-all duration-300 ${
+                            isHighest 
+                              ? 'bg-[#0f4e34]' 
+                              : 'bg-emerald-600/80 hover:bg-emerald-700'
+                          }`}
+                          style={{ height: `${heightPercent}%` }}
+                        />
+                        {/* X label */}
+                        <span className="text-[10px] text-slate-500 text-center font-medium truncate w-full" title={name}>
+                          {name}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
@@ -595,173 +601,203 @@ export const VentasView: React.FC<VentasViewProps> = ({
           </div>
         </div>
 
-        {/* Right 1 Col: Detalle de venta (V-001) Drawer */}
+        {/* Right 1 Col: Detalle de venta Drawer */}
         <div className="space-y-4">
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-5">
-            {/* Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <h2 className="text-base font-bold text-slate-800">
-                  Detalle de venta
-                </h2>
-              </div>
-              <span className="px-2.5 py-1 bg-emerald-800 text-white font-mono text-xs font-bold rounded-lg shadow-xs">
-                {activeSale.id}
-              </span>
-            </div>
-
-            {/* Información del cliente */}
-            <div className="space-y-3">
-              <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase tracking-wider">
-                <User className="w-3.5 h-3.5 text-emerald-700" />
-                Información del cliente
-              </h3>
-
-              <div className="flex items-center gap-3.5 p-3 rounded-xl bg-slate-50 border border-slate-100">
-                <div className="w-12 h-12 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-base">
-                  <User className="w-6 h-6 text-slate-400" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h4 className="text-sm font-bold text-slate-900 truncate">
-                    {activeSale.clientName}
-                  </h4>
-                  <p className="text-xs text-slate-500">
-                    CI: {activeSale.clientCI}
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => onOpenClientProfile(activeSale.clientId)}
-                className="w-full py-2 px-3 bg-emerald-50 hover:bg-emerald-100/80 text-emerald-800 font-semibold text-xs rounded-xl transition-colors flex items-center justify-center gap-1.5 border border-emerald-200/60"
-              >
-                <span>Ver cliente completo</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {/* Información del inmueble */}
-            <div className="space-y-3 pt-2 border-t border-slate-100">
-              <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                Información del inmueble
-              </h3>
-
-              <div className="flex items-center gap-3.5">
-                <img
-                  src={activeSale.image}
-                  alt={activeSale.urbanization}
-                  referrerPolicy="no-referrer"
-                  className="w-16 h-16 rounded-xl object-cover border border-slate-200 shadow-xs flex-shrink-0"
-                />
-                <div className="min-w-0">
-                  <h4 className="text-sm font-bold text-slate-900">
-                    {activeSale.urbanization}
-                  </h4>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    {activeSale.lot} - {activeSale.block}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Superficie: {activeSale.surface}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Datos de la venta */}
-            <div className="space-y-2.5 pt-2 border-t border-slate-100 text-xs">
-              <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2">
-                Datos de la venta
-              </h3>
-
-              <div className="flex items-center justify-between py-1">
-                <span className="text-slate-500">Precio:</span>
-                <span className="font-bold text-slate-900 tabular-nums">
-                  {activeSale.currency || 'Bs.'} {activeSale.amount.toLocaleString('es-BO')}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between py-1">
-                <span className="text-slate-500">Modalidad:</span>
-                <span className="font-semibold text-slate-800">
-                  {activeSale.modality}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between py-1">
-                <span className="text-slate-500">Fecha:</span>
-                <span className="text-slate-800">{activeSale.date}</span>
-              </div>
-
-              <div className="flex items-center justify-between py-1">
-                <span className="text-slate-500">Estado:</span>
-                <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 font-semibold rounded-full border border-emerald-200 text-[11px]">
-                  {activeSale.status}
-                </span>
-              </div>
-            </div>
-
-            {/* Ubicación en el Plano de la Urbanización */}
-            <div className="space-y-2 pt-2 border-t border-slate-100 text-xs">
-              <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-emerald-700" />
-                Ubicación en el Plano de la Urbanización
-              </h3>
-              
-              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2">
-                <div className="grid grid-cols-2 gap-2 text-[11px] font-mono bg-white p-2 rounded-lg border border-slate-200">
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-sans block">Urbanización</span>
-                    <span className="font-bold text-slate-800 font-sans">
-                      {activeSale.urbanization}
-                    </span>
+          {activeSale ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-5">
+              {/* Header */}
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center">
+                    <FileText className="w-4 h-4" />
                   </div>
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-sans block">Ubicación</span>
-                    <span className="font-bold text-emerald-800 font-sans">
-                      {activeSale.lot} ({activeSale.block})
-                    </span>
+                  <h2 className="text-base font-bold text-slate-800">
+                    Detalle de venta
+                  </h2>
+                </div>
+                <span className="px-2.5 py-1 bg-emerald-800 text-white font-mono text-xs font-bold rounded-lg shadow-xs">
+                  {activeSale.id}
+                </span>
+              </div>
+
+              {/* Información del cliente */}
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase tracking-wider">
+                  <User className="w-3.5 h-3.5 text-emerald-700" />
+                  Información del cliente
+                </h3>
+
+                <div className="flex items-center gap-3.5 p-3 rounded-xl bg-slate-50 border border-slate-100">
+                  <div className="w-12 h-12 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center font-bold text-base">
+                    <User className="w-6 h-6 text-slate-400" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="text-sm font-bold text-slate-900 truncate">
+                      {activeSale.clientName}
+                    </h4>
+                    <p className="text-xs text-slate-500">
+                      CI: {activeSale.clientCI}
+                    </p>
                   </div>
                 </div>
-              </div>
-            </div>
 
-            {/* Observaciones */}
-            <div className="space-y-1.5 pt-2 border-t border-slate-100 text-xs">
-              <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase tracking-wider">
-                <FileText className="w-3.5 h-3.5 text-emerald-700" />
-                Observaciones
-              </h3>
-              <p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
-                {activeSale.observations || 'Sin observaciones registradas.'}
-              </p>
-            </div>
-
-            {/* Action Buttons: Plan de Pagos & Ver contrato */}
-            <div className="space-y-2 pt-1">
-              {onOpenPaymentPlan && (
                 <button
-                  onClick={() => onOpenPaymentPlan(activeSale)}
-                  className="w-full py-3 px-4 bg-[#0d3f2b] hover:bg-[#072a1c] text-white font-black text-xs rounded-xl shadow-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  onClick={() => onOpenClientProfile(activeSale.clientId)}
+                  className="w-full py-2 px-3 bg-emerald-50 hover:bg-emerald-100/80 text-emerald-800 font-semibold text-xs rounded-xl transition-colors flex items-center justify-center gap-1.5 border border-emerald-200/60 cursor-pointer"
                 >
-                  <Landmark className="w-4 h-4 text-amber-300" />
-                  <span>Imprimir Plan de Pagos (Estilo Banco)</span>
-                  <Printer className="w-4 h-4 ml-auto text-emerald-200" />
+                  <span>Ver cliente completo</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Información del inmueble */}
+              <div className="space-y-3 pt-2 border-t border-slate-100">
+                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+                  Información del inmueble
+                </h3>
+
+                <div className="flex items-center gap-3.5">
+                  {activeSale.image ? (
+                    <img
+                      src={activeSale.image}
+                      alt={activeSale.urbanization}
+                      referrerPolicy="no-referrer"
+                      className="w-16 h-16 rounded-xl object-cover border border-slate-200 shadow-xs flex-shrink-0"
+                    />
+                  ) : (
+                    <div className="w-16 h-16 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 flex-shrink-0">
+                      <MapPin className="w-6 h-6" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-bold text-slate-900">
+                      {activeSale.urbanization}
+                    </h4>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      {activeSale.lot} - {activeSale.block}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Superficie: {activeSale.surface}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Datos de la venta */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-100 text-xs">
+                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider mb-2">
+                  Datos de la venta
+                </h3>
+
+                <div className="flex items-center justify-between py-1">
+                  <span className="text-slate-500">Precio:</span>
+                  <span className="font-bold text-slate-900 tabular-nums">
+                    {activeSale.currency || 'Bs.'} {activeSale.amount.toLocaleString('es-BO')}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between py-1">
+                  <span className="text-slate-500">Modalidad:</span>
+                  <span className="font-semibold text-slate-800">
+                    {activeSale.modality}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between py-1">
+                  <span className="text-slate-500">Fecha:</span>
+                  <span className="text-slate-800">{activeSale.date}</span>
+                </div>
+
+                <div className="flex items-center justify-between py-1">
+                  <span className="text-slate-500">Estado:</span>
+                  <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 font-semibold rounded-full border border-emerald-200 text-[11px]">
+                    {activeSale.status}
+                  </span>
+                </div>
+              </div>
+
+              {/* Ubicación en el Plano de la Urbanización */}
+              <div className="space-y-2 pt-2 border-t border-slate-100 text-xs">
+                <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-emerald-700" />
+                  Ubicación en el Plano de la Urbanización
+                </h3>
+                
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200/80 space-y-2">
+                  <div className="grid grid-cols-2 gap-2 text-[11px] font-mono bg-white p-2 rounded-lg border border-slate-200">
+                    <div>
+                      <span className="text-[10px] text-slate-400 font-sans block">Urbanización</span>
+                      <span className="font-bold text-slate-800 font-sans">
+                        {activeSale.urbanization}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-slate-400 font-sans block">Ubicación</span>
+                      <span className="font-bold text-emerald-800 font-sans">
+                        {activeSale.lot} ({activeSale.block})
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Observaciones */}
+              <div className="space-y-1.5 pt-2 border-t border-slate-100 text-xs">
+                <h3 className="text-xs font-bold text-slate-800 flex items-center gap-1.5 uppercase tracking-wider">
+                  <FileText className="w-3.5 h-3.5 text-emerald-700" />
+                  Observaciones
+                </h3>
+                <p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                  {activeSale.observations || 'Sin observaciones registradas.'}
+                </p>
+              </div>
+
+              {/* Action Buttons: Plan de Pagos & Ver contrato */}
+              <div className="space-y-2 pt-1">
+                {onOpenPaymentPlan && (
+                  <button
+                    onClick={() => onOpenPaymentPlan(activeSale)}
+                    className="w-full py-3 px-4 bg-[#0d3f2b] hover:bg-[#072a1c] text-white font-black text-xs rounded-xl shadow-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Landmark className="w-4 h-4 text-amber-300" />
+                    <span>Imprimir Plan de Pagos (Estilo Banco)</span>
+                    <Printer className="w-4 h-4 ml-auto text-emerald-200" />
+                  </button>
+                )}
+
+                <button
+                  onClick={() => onOpenContract(activeSale)}
+                  className="w-full py-2.5 px-4 bg-emerald-50 hover:bg-emerald-100/90 text-emerald-900 font-bold text-xs rounded-xl border border-emerald-200 shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-emerald-700" />
+                  <span>Ver contrato / documentos</span>
+                  <ChevronRight className="w-4 h-4 ml-auto text-emerald-700" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs text-center space-y-3">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto">
+                <ShoppingCart className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-base font-bold text-slate-800">
+                  Sin ventas registradas
+                </h2>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Cuando registres tu primera venta, aquí podrás consultar el detalle del comprador, contrato y plan de pagos.
+                </p>
+              </div>
+              {canCreateSales && (
+                <button
+                  onClick={onOpenNewSale}
+                  className="w-full py-2.5 px-4 bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-bold rounded-xl shadow-xs transition-colors cursor-pointer"
+                >
+                  + Registrar Primera Venta
                 </button>
               )}
-
-              <button
-                onClick={() => onOpenContract(activeSale)}
-                className="w-full py-2.5 px-4 bg-emerald-50 hover:bg-emerald-100/90 text-emerald-900 font-bold text-xs rounded-xl border border-emerald-200 shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <FileText className="w-4 h-4 text-emerald-700" />
-                <span>Ver contrato / documentos</span>
-                <ChevronRight className="w-4 h-4 ml-auto text-emerald-700" />
-              </button>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

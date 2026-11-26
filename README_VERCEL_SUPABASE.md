@@ -9,7 +9,7 @@ Este sistema funciona **de forma inmediata** en Vercel sin necesidad de configur
 1. Sube este proyecto a **GitHub** (o impórtalo en **Vercel**).
 2. Haz clic en **Deploy**.
    - Si Vercel no te pide variables obligatorias, se desplegará automáticamente en ~1 minuto.
-   - Ya incluye el login (`admin` / `admin123` y `empleado` / `empleado123`) y guarda usuarios, ventas, terrenos, propiedades, clientes y pagos.
+   - Ya incluye el acceso administrador por defecto y guarda usuarios, ventas, terrenos, propiedades, clientes y pagos.
 
 ---
 

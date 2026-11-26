@@ -6,38 +6,57 @@ import { Logo } from '../Logo';
 interface LoginViewProps {
   users: SystemUser[];
   onLoginSuccess: (user: SystemUser) => void;
+  onAuthenticate?: (username: string, password: string) => Promise<{ user: SystemUser | null; error?: string }>;
 }
 
-export const LoginView: React.FC<LoginViewProps> = ({ users, onLoginSuccess }) => {
+export const LoginView: React.FC<LoginViewProps> = ({ users, onLoginSuccess, onAuthenticate }) => {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanUsername = username.trim().toLowerCase();
-    if (!cleanUsername || !password) {
+    const cleanPassword = password.trim();
+    if (!cleanUsername || !cleanPassword) {
       setErrorMsg('Por favor ingresa tu usuario y contraseña.');
       return;
     }
 
-    const foundUser = users.find(
-      (u) => u.username.trim().toLowerCase() === cleanUsername && u.password === password
-    );
-
-    if (!foundUser) {
-      setErrorMsg('Usuario o contraseña incorrectos. Verifica tus credenciales.');
-      return;
-    }
-
-    if (!foundUser.active) {
-      setErrorMsg('Esta cuenta se encuentra desactivada. Contacta al administrador.');
-      return;
-    }
-
     setErrorMsg('');
-    onLoginSuccess(foundUser);
+    setIsSubmitting(true);
+
+    try {
+      if (onAuthenticate) {
+        const result = await onAuthenticate(cleanUsername, cleanPassword);
+        if (!result.user) {
+          setErrorMsg(result.error || 'Usuario o contraseña incorrectos. Verifica tus credenciales.');
+          return;
+        }
+        onLoginSuccess(result.user);
+        return;
+      }
+
+      const foundUser = users.find(
+        (u) => u.username.trim().toLowerCase() === cleanUsername && u.password.trim() === cleanPassword
+      );
+
+      if (!foundUser) {
+        setErrorMsg('Usuario o contraseña incorrectos. Verifica tus credenciales.');
+        return;
+      }
+
+      if (!foundUser.active) {
+        setErrorMsg('Esta cuenta se encuentra desactivada. Contacta al administrador.');
+        return;
+      }
+
+      onLoginSuccess(foundUser);
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -101,6 +120,9 @@ export const LoginView: React.FC<LoginViewProps> = ({ users, onLoginSuccess }) =
                     type="text"
                     autoFocus
                     autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder="Ingresa tu usuario"
                     value={username}
                     onChange={(e) => {
@@ -120,6 +142,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ users, onLoginSuccess }) =
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder="Ingresa tu contraseña"
                     value={password}
                     onChange={(e) => {
@@ -141,10 +167,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ users, onLoginSuccess }) =
 
               <button
                 type="submit"
-                className="w-full py-3.5 px-5 bg-gradient-to-r from-[#072a1b] to-[#155e40] hover:from-[#051e13] hover:to-[#0d3f2b] text-white font-black text-sm rounded-xl shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 cursor-pointer mt-2"
+                disabled={isSubmitting}
+                className="w-full py-3.5 px-5 bg-gradient-to-r from-[#072a1b] to-[#155e40] hover:from-[#051e13] hover:to-[#0d3f2b] disabled:opacity-60 text-white font-black text-sm rounded-xl shadow-lg hover:shadow-xl transition-all flex items-center justify-center gap-2 cursor-pointer mt-2"
               >
                 <LogIn className="w-4 h-4 text-amber-300" />
-                <span>Ingresar al Sistema</span>
+                <span>{isSubmitting ? 'Verificando acceso...' : 'Ingresar al Sistema'}</span>
               </button>
             </form>
 

@@ -35,6 +35,8 @@ import { DEFAULT_SYSTEM_USERS } from './data/initialUsers';
 import { isSupabaseConfigured } from './lib/supabase';
 import {
   loadAllDataFromSupabase,
+  fetchUsersFromSupabase,
+  authenticateUserInSupabase,
   syncUser,
   removeUserFromDb,
   syncUrbanization,
@@ -214,6 +216,12 @@ export default function App() {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let isMounted = true;
+
+    fetchUsersFromSupabase().then((res) => {
+      if (!isMounted || res.error || res.users.length === 0) return;
+      setSystemUsers(res.users);
+    });
+
     loadAllDataFromSupabase().then((data) => {
       if (!isMounted || !data) return;
       setSystemUsers(data.users);
@@ -230,6 +238,19 @@ export default function App() {
       isMounted = false;
     };
   }, []);
+
+  // Keep user list fresh from Supabase when opening the Usuarios management view
+  useEffect(() => {
+    if (!isSupabaseConfigured || !currentUser || currentTab !== 'usuarios') return;
+    let isMounted = true;
+    fetchUsersFromSupabase().then((res) => {
+      if (!isMounted || res.error || res.users.length === 0) return;
+      setSystemUsers(res.users);
+    });
+    return () => {
+      isMounted = false;
+    };
+  }, [currentTab, currentUser?.id]);
 
   // Modals & Inspection States
   const [isNewSaleModalOpen, setIsNewSaleModalOpen] = useState(false);
@@ -716,12 +737,78 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [currentUser]);
 
+  const handleAuthenticate = async (
+    username: string,
+    password: string
+  ): Promise<{ user: SystemUser | null; error?: string }> => {
+    const cleanUsername = username.trim().toLowerCase();
+    const cleanPassword = password.trim();
+
+    if (isSupabaseConfigured) {
+      const res = await authenticateUserInSupabase(cleanUsername, cleanPassword);
+      if (res.allUsers.length > 0) {
+        setSystemUsers(res.allUsers);
+      }
+
+      if (res.error) {
+        return {
+          user: null,
+          error: `Error al consultar Supabase (${res.error}). Verifica que ejecutaste supabase/schema.sql y configuraste las variables de entorno en Vercel.`,
+        };
+      }
+
+      if (!res.user) {
+        return {
+          user: null,
+          error: 'Usuario o contraseña incorrectos. Verifica tus credenciales.',
+        };
+      }
+
+      if (!res.user.active) {
+        return {
+          user: null,
+          error: 'Esta cuenta se encuentra desactivada. Contacta al administrador.',
+        };
+      }
+
+      return { user: res.user };
+    }
+
+    const foundLocal =
+      systemUsers.find(
+        (u) =>
+          u.username.trim().toLowerCase() === cleanUsername &&
+          u.password.trim() === cleanPassword
+      ) || null;
+
+    if (!foundLocal) {
+      return {
+        user: null,
+        error: 'Usuario o contraseña incorrectos. Verifica tus credenciales.',
+      };
+    }
+
+    if (!foundLocal.active) {
+      return {
+        user: null,
+        error: 'Esta cuenta se encuentra desactivada. Contacta al administrador.',
+      };
+    }
+
+    return { user: foundLocal };
+  };
+
   const handleLoginSuccess = (user: SystemUser) => {
     const intended = intendedTabRef.current;
     const targetTab =
       intended && canAccessTab(intended, user) ? intended : getDefaultTabForUser(user);
     intendedTabRef.current = null;
 
+    setSystemUsers((prev) =>
+      prev.some((u) => u.id === user.id)
+        ? prev.map((u) => (u.id === user.id ? user : u))
+        : [user, ...prev]
+    );
     setActiveUserId(user.id);
     setCurrentTab(targetTab);
     try {
@@ -756,20 +843,34 @@ export default function App() {
     }
   };
 
-  const handleAddUser = (newUser: SystemUser) => {
+  const handleAddUser = async (newUser: SystemUser) => {
     setSystemUsers((prev) => [newUser, ...prev]);
-    void syncUser(newUser);
+    if (!isSupabaseConfigured) {
+      return { syncedToCloud: false };
+    }
+    const res = await syncUser(newUser);
+    return { syncedToCloud: res.ok, error: res.error };
   };
 
-  const handleUpdateUser = (updatedUser: SystemUser) => {
+  const handleUpdateUser = async (updatedUser: SystemUser) => {
     setSystemUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
-    void syncUser(updatedUser);
+    if (!isSupabaseConfigured) {
+      return { syncedToCloud: false };
+    }
+    const res = await syncUser(updatedUser);
+    return { syncedToCloud: res.ok, error: res.error };
   };
 
-  const handleDeleteUser = (userId: string) => {
-    if (userId === 'USR-ADMIN' || userId === activeUserId) return;
+  const handleDeleteUser = async (userId: string) => {
+    if (userId === 'USR-ADMIN' || userId === activeUserId) {
+      return { syncedToCloud: false };
+    }
     setSystemUsers((prev) => prev.filter((u) => u.id !== userId));
-    void removeUserFromDb(userId);
+    if (!isSupabaseConfigured) {
+      return { syncedToCloud: false };
+    }
+    const res = await removeUserFromDb(userId);
+    return { syncedToCloud: res.ok, error: res.error };
   };
 
   const handleSelectTab = (tab: TabType) => {
@@ -788,7 +889,13 @@ export default function App() {
   };
 
   if (!currentUser) {
-    return <LoginView users={systemUsers} onLoginSuccess={handleLoginSuccess} />;
+    return (
+      <LoginView
+        users={systemUsers}
+        onLoginSuccess={handleLoginSuccess}
+        onAuthenticate={handleAuthenticate}
+      />
+    );
   }
 
   const perms = currentUser.permissions;

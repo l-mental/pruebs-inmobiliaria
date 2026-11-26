@@ -18,12 +18,19 @@ import {
 import { SystemUser, SystemUserRole, UserPermissions } from '../../types';
 import { ADMIN_PERMISSIONS, LIMITED_EMPLOYEE_PERMISSIONS } from '../../data/initialUsers';
 
+import { isSupabaseConfigured } from '../../lib/supabase';
+
+export interface UserSyncResult {
+  syncedToCloud: boolean;
+  error?: string;
+}
+
 interface UsuariosViewProps {
   users: SystemUser[];
   currentUser: SystemUser;
-  onAddUser: (user: SystemUser) => void;
-  onUpdateUser: (user: SystemUser) => void;
-  onDeleteUser: (userId: string) => void;
+  onAddUser: (user: SystemUser) => Promise<UserSyncResult>;
+  onUpdateUser: (user: SystemUser) => Promise<UserSyncResult>;
+  onDeleteUser: (userId: string) => Promise<UserSyncResult | void>;
 }
 
 const PERMISSION_LABELS: Array<{ key: keyof UserPermissions; label: string; desc: string }> = [
@@ -59,6 +66,7 @@ export const UsuariosView: React.FC<UsuariosViewProps> = ({
   const [permissions, setPermissions] = useState<UserPermissions>({ ...LIMITED_EMPLOYEE_PERMISSIONS });
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   const resetForm = () => {
     setEditingUserId(null);
@@ -108,23 +116,24 @@ export const UsuariosView: React.FC<UsuariosViewProps> = ({
     setSuccessMsg('');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = fullName.trim();
-    const cleanUsername = username.trim();
+    const cleanUsername = username.trim().toLowerCase();
+    const cleanPassword = password.trim();
 
-    if (!cleanName || !cleanUsername || !password.trim()) {
+    if (!cleanName || !cleanUsername || !cleanPassword) {
       setErrorMsg('Completa el nombre completo, usuario y contraseña.');
       return;
     }
 
-    if (password.trim().length < 4) {
+    if (cleanPassword.length < 4) {
       setErrorMsg('La contraseña debe tener al menos 4 caracteres.');
       return;
     }
 
     const duplicate = users.some(
-      (u) => u.username.toLowerCase() === cleanUsername.toLowerCase() && u.id !== editingUserId
+      (u) => u.username.trim().toLowerCase() === cleanUsername && u.id !== editingUserId
     );
     if (duplicate) {
       setErrorMsg(`El usuario "${cleanUsername}" ya existe. Elige otro nombre de usuario.`);
@@ -132,41 +141,72 @@ export const UsuariosView: React.FC<UsuariosViewProps> = ({
     }
 
     const finalPermissions = role === 'admin' ? { ...ADMIN_PERMISSIONS } : { ...permissions };
+    setIsSaving(true);
+    setErrorMsg('');
+    setSuccessMsg('');
 
-    if (editingUserId) {
-      const existing = users.find((u) => u.id === editingUserId);
-      if (!existing) return;
-      const isPrimaryAdmin = existing.id === 'USR-ADMIN';
+    try {
+      if (editingUserId) {
+        const existing = users.find((u) => u.id === editingUserId);
+        if (!existing) return;
+        const isPrimaryAdmin = existing.id === 'USR-ADMIN';
 
-      onUpdateUser({
-        ...existing,
-        fullName: cleanName,
-        username: isPrimaryAdmin ? 'admin' : cleanUsername,
-        password: password.trim(),
-        role: isPrimaryAdmin ? 'admin' : role,
-        position: position.trim() || (role === 'admin' ? 'Administrador' : 'Empleado'),
-        active: isPrimaryAdmin ? true : active,
-        permissions: isPrimaryAdmin ? { ...ADMIN_PERMISSIONS } : finalPermissions,
-      });
-      setSuccessMsg(`Usuario "${cleanUsername}" actualizado correctamente.`);
-    } else {
-      const today = new Date().toISOString().split('T')[0];
-      const newUser: SystemUser = {
-        id: `USR-${Date.now().toString().slice(-5)}`,
-        fullName: cleanName,
-        username: cleanUsername,
-        password: password.trim(),
-        role,
-        position: position.trim() || (role === 'admin' ? 'Administrador' : 'Empleado (Uso Limitado)'),
-        active,
-        createdAt: today,
-        permissions: finalPermissions,
-      };
-      onAddUser(newUser);
-      setSuccessMsg(`Usuario "${cleanUsername}" creado exitosamente.`);
+        const result = await onUpdateUser({
+          ...existing,
+          fullName: cleanName,
+          username: isPrimaryAdmin ? 'admin' : cleanUsername,
+          password: cleanPassword,
+          role: isPrimaryAdmin ? 'admin' : role,
+          position: position.trim() || (role === 'admin' ? 'Administrador' : 'Empleado'),
+          active: isPrimaryAdmin ? true : active,
+          permissions: isPrimaryAdmin ? { ...ADMIN_PERMISSIONS } : finalPermissions,
+        });
+
+        if (isSupabaseConfigured && !result.syncedToCloud) {
+          setErrorMsg(
+            `Cambios aplicados localmente, pero no se pudo sincronizar con Supabase: ${result.error || 'Error de conexión'}`
+          );
+          return;
+        }
+
+        setSuccessMsg(
+          result.syncedToCloud
+            ? `Usuario "${cleanUsername}" actualizado y sincronizado en Supabase.`
+            : `Usuario "${cleanUsername}" actualizado en este navegador.`
+        );
+      } else {
+        const today = new Date().toISOString().split('T')[0];
+        const newUser: SystemUser = {
+          id: `USR-${Date.now().toString().slice(-5)}`,
+          fullName: cleanName,
+          username: cleanUsername,
+          password: cleanPassword,
+          role,
+          position: position.trim() || (role === 'admin' ? 'Administrador' : 'Empleado (Uso Limitado)'),
+          active,
+          createdAt: today,
+          permissions: finalPermissions,
+        };
+        const result = await onAddUser(newUser);
+
+        if (isSupabaseConfigured && !result.syncedToCloud) {
+          setErrorMsg(
+            `Usuario creado localmente, pero falló el guardado en Supabase: ${result.error || 'Verifica tu conexión y el script SQL en Supabase'}`
+          );
+          return;
+        }
+
+        setSuccessMsg(
+          result.syncedToCloud
+            ? `Usuario "${cleanUsername}" creado y guardado en Supabase. Ya puedes iniciar sesión desde cualquier dispositivo (PC o celular).`
+            : `Usuario "${cleanUsername}" creado localmente en este navegador.`
+        );
+      }
+
+      resetForm();
+    } finally {
+      setIsSaving(false);
     }
-
-    resetForm();
   };
 
   const filteredUsers = users.filter((u) => {
@@ -205,6 +245,17 @@ export const UsuariosView: React.FC<UsuariosViewProps> = ({
           </div>
         </div>
       </div>
+
+      {!isSupabaseConfigured && (
+        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold flex items-start gap-2.5">
+          <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <span>
+            Actualmente estás en modo local (navegador). Para crear un usuario en tu PC e ingresar desde tu celular, configura{' '}
+            <strong>VITE_SUPABASE_URL</strong> y <strong>VITE_SUPABASE_ANON_KEY</strong> en Vercel y ejecuta{' '}
+            <strong>supabase/schema.sql</strong> en Supabase.
+          </span>
+        </div>
+      )}
 
       {/* KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -294,10 +345,13 @@ export const UsuariosView: React.FC<UsuariosViewProps> = ({
                 <input
                   type="text"
                   required
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   disabled={editingUserId === 'USR-ADMIN'}
                   placeholder="Ej. maria.ventas"
                   value={username}
-                  onChange={(e) => setUsername(e.target.value.replace(/\s+/g, ''))}
+                  onChange={(e) => setUsername(e.target.value.replace(/\s+/g, '').toLowerCase())}
                   className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-900 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-emerald-600/30"
                 />
               </div>
@@ -310,6 +364,9 @@ export const UsuariosView: React.FC<UsuariosViewProps> = ({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     placeholder="Mín. 4 caracteres"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -449,10 +506,17 @@ export const UsuariosView: React.FC<UsuariosViewProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3 px-4 bg-[#0d3f2b] hover:bg-[#072a1c] text-white font-black rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              disabled={isSaving}
+              className="w-full py-3 px-4 bg-[#0d3f2b] hover:bg-[#072a1c] disabled:opacity-60 text-white font-black rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               <Check className="w-4 h-4 text-amber-300" />
-              <span>{editingUserId ? 'Guardar Cambios del Usuario' : 'Crear Cuenta de Usuario'}</span>
+              <span>
+                {isSaving
+                  ? 'Guardando y sincronizando...'
+                  : editingUserId
+                  ? 'Guardar Cambios del Usuario'
+                  : 'Crear Cuenta de Usuario'}
+              </span>
             </button>
           </form>
         </div>

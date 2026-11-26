@@ -29,11 +29,11 @@ export interface HydratedAppData {
 
 const toUserRow = (u: SystemUser) => ({
   id: u.id,
-  full_name: u.fullName,
-  username: u.username,
-  password: u.password,
+  full_name: u.fullName.trim(),
+  username: u.username.trim().toLowerCase(),
+  password: u.password.trim(),
   role: u.role,
-  position: u.position,
+  position: u.position.trim(),
   active: u.active,
   created_at: u.createdAt,
   permissions: u.permissions,
@@ -42,7 +42,7 @@ const toUserRow = (u: SystemUser) => ({
 const fromUserRow = (r: Record<string, unknown>): SystemUser => ({
   id: String(r.id),
   fullName: String(r.full_name || ''),
-  username: String(r.username || ''),
+  username: String(r.username || '').trim(),
   password: String(r.password || ''),
   role: (r.role as SystemUser['role']) || 'employee',
   position: String(r.position || 'Asesor Comercial'),
@@ -371,46 +371,70 @@ const fromActivityRow = (r: Record<string, unknown>): ActivityItem => ({
 // Initial Load & First-Run Auto-Seeding for Supabase
 // ============================================================================
 
+export async function fetchUsersFromSupabase(): Promise<{
+  users: SystemUser[];
+  error?: string;
+}> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { users: [] };
+  }
+
+  try {
+    const { data, error } = await supabase.from('system_users').select('*');
+    if (error) {
+      return { users: [], error: error.message };
+    }
+
+    let users = (data || []).map(fromUserRow);
+    if (users.length === 0) {
+      const seedRes = await supabase
+        .from('system_users')
+        .upsert(DEFAULT_SYSTEM_USERS.map(toUserRow), { onConflict: 'id' });
+      if (seedRes.error) {
+        return { users: [], error: seedRes.error.message };
+      }
+      users = DEFAULT_SYSTEM_USERS;
+    }
+
+    return { users };
+  } catch (err) {
+    return {
+      users: [],
+      error: err instanceof Error ? err.message : 'Error de red al consultar usuarios',
+    };
+  }
+}
+
+export async function authenticateUserInSupabase(
+  username: string,
+  password: string
+): Promise<{
+  user: SystemUser | null;
+  allUsers: SystemUser[];
+  error?: string;
+}> {
+  const cleanUsername = username.trim().toLowerCase();
+  const cleanPassword = password.trim();
+
+  const { users, error } = await fetchUsersFromSupabase();
+  if (error) {
+    return { user: null, allUsers: [], error };
+  }
+
+  const matched =
+    users.find(
+      (u) =>
+        u.username.trim().toLowerCase() === cleanUsername &&
+        u.password.trim() === cleanPassword
+    ) || null;
+
+  return { user: matched, allUsers: users };
+}
+
 export async function loadAllDataFromSupabase(): Promise<HydratedAppData | null> {
   if (!isSupabaseConfigured || !supabase) return null;
 
   try {
-    const resetFlagRes = await supabase
-      .from('app_settings')
-      .select('key')
-      .eq('key', 'reset_v2_only_admin')
-      .maybeSingle();
-
-    if (!resetFlagRes.error && !resetFlagRes.data) {
-      await Promise.all([
-        supabase.from('payments').delete().not('id', 'is', null),
-        supabase.from('sales').delete().not('id', 'is', null),
-        supabase.from('lots').delete().not('id', 'is', null),
-        supabase.from('urbanizations').delete().not('id', 'is', null),
-        supabase.from('properties').delete().not('id', 'is', null),
-        supabase.from('clients').delete().not('id', 'is', null),
-        supabase.from('activities').delete().not('id', 'is', null),
-      ]);
-      await supabase.from('system_users').delete().neq('id', 'USR-ADMIN');
-      await supabase.from('system_users').upsert(DEFAULT_SYSTEM_USERS.map(toUserRow), { onConflict: 'id' });
-      await supabase
-        .from('app_settings')
-        .upsert({ key: 'reset_v2_only_admin', value: { completed: true } }, { onConflict: 'key' });
-    }
-
-    const adminPwdSyncRes = await supabase
-      .from('app_settings')
-      .select('key')
-      .eq('key', 'sync_admin_pwd_v3')
-      .maybeSingle();
-
-    if (!adminPwdSyncRes.error && !adminPwdSyncRes.data) {
-      await supabase.from('system_users').upsert(DEFAULT_SYSTEM_USERS.map(toUserRow), { onConflict: 'id' });
-      await supabase
-        .from('app_settings')
-        .upsert({ key: 'sync_admin_pwd_v3', value: { completed: true } }, { onConflict: 'key' });
-    }
-
     const [
       usersRes,
       urbsRes,
@@ -441,6 +465,13 @@ export async function loadAllDataFromSupabase(): Promise<HydratedAppData | null>
     if (users.length === 0) {
       await supabase.from('system_users').upsert(DEFAULT_SYSTEM_USERS.map(toUserRow), { onConflict: 'id' });
       users = DEFAULT_SYSTEM_USERS;
+    } else {
+      const legacyAdmin = users.find((u) => u.id === 'USR-ADMIN' && u.password === 'admin12345');
+      if (legacyAdmin) {
+        const updatedAdmin = { ...legacyAdmin, password: DEFAULT_SYSTEM_USERS[0].password };
+        await supabase.from('system_users').update({ password: updatedAdmin.password }).eq('id', 'USR-ADMIN');
+        users = users.map((u) => (u.id === 'USR-ADMIN' ? updatedAdmin : u));
+      }
     }
 
     const urbanizations = (urbsRes.data || []).map(fromUrbRow);
@@ -486,14 +517,42 @@ export async function loadAllDataFromSupabase(): Promise<HydratedAppData | null>
 // Sync Helpers (Fire-and-forget safe upserts so UI stays instant)
 // ============================================================================
 
-export async function syncUser(user: SystemUser) {
-  if (!supabase) return;
-  await supabase.from('system_users').upsert(toUserRow(user), { onConflict: 'id' });
+export async function syncUser(user: SystemUser): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: 'Supabase no está configurado en las variables de entorno.' };
+  }
+  try {
+    const { error } = await supabase
+      .from('system_users')
+      .upsert(toUserRow(user), { onConflict: 'id' });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error de conexión al guardar usuario en Supabase',
+    };
+  }
 }
 
-export async function removeUserFromDb(userId: string) {
-  if (!supabase) return;
-  await supabase.from('system_users').delete().eq('id', userId);
+export async function removeUserFromDb(userId: string): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: 'Supabase no está configurado.' };
+  }
+  try {
+    const { error } = await supabase.from('system_users').delete().eq('id', userId);
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Error al eliminar usuario en Supabase',
+    };
+  }
 }
 
 export async function syncUrbanization(urb: Urbanization) {
